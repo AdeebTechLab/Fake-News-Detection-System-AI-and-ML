@@ -625,6 +625,111 @@ function combinedCard(title, status, lines) {
   return card;
 }
 
+
+/* Where data was collected: real collection log from the backend.
+   Every row names the collector/agent, the exact website and
+   domain, the honest status, and the items actually collected. */
+const COLLECTION_STATUS_LABELS = {
+  collected: "Collected",
+  searched_nothing_relevant: "Searched, nothing relevant",
+  unavailable: "Unavailable",
+  skipped: "Skipped",
+};
+function renderCollectionLog(log, running = false) {
+  log = log || {};
+  const section = deepEl("section", "collection-log");
+  section.id = "collection-log-panel";
+  section.setAttribute("aria-label", "Where data was collected");
+  section.append(
+    deepEl("p", "evidence-kicker", running
+      ? "Data collection — live status" : "Transparency"),
+    deepEl("h4", "evidence-headline", "Where data was collected"),
+    deepEl("p", "evidence-summary", screenSafe(log.note) ||
+      "Only sources actually searched or read in this run are listed."),
+  );
+  const rows = log.rows || [];
+  if (!rows.length) {
+    section.appendChild(deepEl("p", "deep-final-note",
+      "No collection log was returned for this run."));
+    return section;
+  }
+  const summary = log.summary || {};
+  section.appendChild(deepEl("p", "collection-summary",
+    `${summary.collected || 0} collected · ` +
+    `${summary.searched_nothing_relevant || 0} searched, nothing relevant · ` +
+    `${summary.unavailable || 0} unavailable · ` +
+    `${summary.skipped || 0} skipped · ` +
+    `${log.total_items_found || 0} item(s) collected`));
+  const wrap = deepEl("div", "collection-table-wrap");
+  const table = deepEl("table", "collection-table");
+  const thead = deepEl("thead");
+  const headRow = deepEl("tr");
+  ["Collector / agent", "Source website", "Domain", "Status",
+   "Items found", "Collected items"].forEach((label) =>
+    headRow.appendChild(deepEl("th", "", label)));
+  thead.appendChild(headRow);
+  const tbody = deepEl("tbody");
+  rows.forEach((row) => {
+    const tr = deepEl("tr", `is-${screenSafe(row.status)}`);
+    tr.appendChild(deepEl("td", "collection-collector",
+                          screenSafe(row.collector)));
+    tr.appendChild(deepEl("td", "collection-source",
+                          screenSafe(row.source)));
+    tr.appendChild(deepEl("td", "collection-domain",
+                          (row.domains || []).map(screenSafe)
+                            .filter(Boolean).join(", ") ||
+                          screenSafe(row.domain)));
+    const statusCell = deepEl("td", "collection-status");
+    statusCell.appendChild(deepEl("span",
+      `collection-pill is-${screenSafe(row.status)}`,
+      screenSafe(row.status_label) ||
+      COLLECTION_STATUS_LABELS[row.status] ||
+      screenSafe(row.status)));
+    if (row.via) statusCell.appendChild(deepEl(
+      "span", "collection-via", `via ${screenSafe(row.via)}`));
+    if (row.reason) statusCell.appendChild(deepEl(
+      "span", "collection-reason", screenSafe(row.reason)));
+    tr.appendChild(statusCell);
+    tr.appendChild(deepEl("td", "collection-count",
+                          String(row.items_found ?? 0)));
+    const itemsCell = deepEl("td", "collection-items");
+    const items = row.items || [];
+    if (!items.length) {
+      itemsCell.appendChild(deepEl("span", "collection-none",
+                                   "No item collected"));
+    }
+    items.forEach((item) => {
+      const line = deepEl("span", "collection-item");
+      if (item.url) {
+        const link = deepEl("a", "",
+          screenSafe(item.title) || item.url);
+        link.href = item.url; link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        line.appendChild(link);
+      } else {
+        line.appendChild(deepEl("span", "",
+                                screenSafe(item.title)));
+      }
+      const meta = [screenSafe(item.publisher),
+                    screenSafe(item.domain),
+                    item.published
+                      ? String(item.published).slice(0, 25) : "",
+                    item.syndicated_copies
+                      ? `copied on ${item.syndicated_copies} other website(s), counted once`
+                      : ""].filter(Boolean).join(" · ");
+      if (meta) line.appendChild(deepEl(
+        "span", "collection-item-meta", meta));
+      itemsCell.appendChild(line);
+    });
+    tr.appendChild(itemsCell);
+    tbody.appendChild(tr);
+  });
+  table.append(thead, tbody);
+  wrap.appendChild(table);
+  section.appendChild(wrap);
+  return section;
+}
+
 function renderCombinedPanel(output, data) {
   const combined = data.combined || {};
   const ml = combined.ml || data.ml_result || {};
@@ -670,6 +775,16 @@ function renderCombinedPanel(output, data) {
     steps.appendChild(item);
   });
   panel.appendChild(steps);
+  const combinedNav = deepEl("nav", "result-nav combined-nav");
+  combinedNav.setAttribute("aria-label", "Combined result sections");
+  [["#collection-log-panel", "Where data was collected"],
+   ["#deep-final-answer", "One final answer"]].forEach(
+    ([href, label]) => {
+      const link = deepEl("a", "", label);
+      link.href = href;
+      combinedNav.appendChild(link);
+    });
+  panel.appendChild(combinedNav);
 
   const grid = deepEl("div", "combined-grid");
   grid.appendChild(combinedCard("1. TF-IDF ML model", ml.status || "completed", [
@@ -698,6 +813,9 @@ function renderCombinedPanel(output, data) {
     ...(crewai.setup || []),
   ]));
   panel.appendChild(grid);
+  panel.appendChild(renderCollectionLog(
+    combined.collection_log || data.collection_log ||
+    (data.final_answer || {}).collection_log));
   output.appendChild(panel);
   watchStickyVerdict(verdictFirst, {
     word: display.word, kind: display.kind,
@@ -711,6 +829,7 @@ function renderCombinedPanel(output, data) {
 function renderDeepFinalAnswer(output, data, combinedMode = false) {
   const answer = data.final_answer || (data.combined || {}).final_answer || {};
   const card = deepEl("article", "deep-final");
+  card.id = "deep-final-answer";
   card.setAttribute("aria-label", "ML and CrewAI together final answer");
 
   const head = deepEl("div", "deep-final-head");
@@ -853,6 +972,11 @@ function renderDeepFinalAnswer(output, data, combinedMode = false) {
       "p", "deep-final-note", screenSafe(background.note)));
   }
 
+  if (!combinedMode) {
+    card.appendChild(renderCollectionLog(
+      answer.collection_log || data.collection_log ||
+      (data.combined || {}).collection_log));
+  }
   {
     const scores = answer.model_scores || {};
     const combinedMl = (data.combined || {}).ml || {};
@@ -900,9 +1024,22 @@ async function runCombinedTogether(payload, button) {
   output.replaceChildren();
   const waiting = deepEl("div", "deep-waiting");
   waiting.setAttribute("role", "status");
-  waiting.appendChild(deepEl("p", "",
-    "Working together in one flow: 1 TF-IDF ML model → 2 transformer second opinion → 3 live evidence/claims → 4 CrewAI 12 agents (Gemini first, Groq fallback) → 5 one final answer."));
+  const waitingText = deepEl("p", "",
+    "Collecting data first (ML model, official sources, trusted websites, fact-checkers, knowledge sources), then CrewAI 12 agents check it together. Where data was collected will show here as soon as collection finishes.");
+  waiting.appendChild(waitingText);
   output.appendChild(waiting);
+  const runningLog = deepEl("div", "collection-running");
+  output.appendChild(runningLog);
+  const showRunningLog = (payload) => {
+    const log = payload.collection_log ||
+      (payload.progress || {}).collection_log;
+    if (log && !runningLog.hasChildNodes()) {
+      runningLog.appendChild(renderCollectionLog(log, true));
+    }
+    const stageLabel = payload.stage_label ||
+      (payload.progress || {}).stage_label;
+    if (stageLabel) waitingText.textContent = screenSafe(stageLabel);
+  };
   box.scrollIntoView({ behavior: "smooth", block: "nearest" });
 
   const showCombinedError = (data) => {
@@ -924,6 +1061,7 @@ async function runCombinedTogether(payload, button) {
     });
     let data = await response.json().catch(() => ({}));
     if (response.status === 202 && data.job_id) {
+      showRunningLog(data);
       const startedAt = Date.now();
       const deadline = startedAt + 6 * 60 * 1000;
       while (Date.now() < deadline) {
@@ -935,9 +1073,13 @@ async function runCombinedTogether(payload, button) {
           output.replaceChildren(); renderCombinedPanel(output, job.result || {}); return;
         }
         if (job.status === "failed") { showCombinedError(job.error || {}); return; }
+        showRunningLog(job);
         const seconds = Math.round((Date.now() - startedAt) / 1000);
-        waiting.replaceChildren(deepEl("p", "",
-          `ML + CrewAI together is ${job.status} (${seconds} seconds so far). One final answer will appear here — please keep this page open.`));
+        const stageLabel = job.stage_label ||
+          (job.progress || {}).stage_label;
+        waitingText.textContent = stageLabel
+          ? `${screenSafe(stageLabel)} (${seconds} seconds so far). One final answer will appear here — please keep this page open.`
+          : `ML + CrewAI together is ${job.status} (${seconds} seconds so far). One final answer will appear here — please keep this page open.`;
         data = job;
       }
       showCombinedError({ error: "ML + CrewAI together is taking longer than six minutes. Wait a little, then run it once more." });

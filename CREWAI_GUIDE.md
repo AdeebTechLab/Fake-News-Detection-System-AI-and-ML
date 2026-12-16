@@ -66,6 +66,24 @@ transformer, with any disagreement stated). While the agents work,
 the page says plainly that they are working together; there is no
 invented per-agent progress.
 
+### Where data was collected
+
+The screen shows a **Where data was collected** transparency table
+while Deep Check runs and in the final result. Each row names the
+collector/agent, the exact source website and domain, the honest
+status (**Collected**, **Searched, nothing relevant**,
+**Unavailable**, or **Skipped** with the reason), how many items
+were found, and the collected item titles with real links and
+dates. It covers the Official Source Agent, External Website
+Research Agent, Fact-Checking Agent, Knowledge Sources Agent
+(Wikipedia, IMF, Pakpedia, Urdu Wikipedia, HEC National Digital
+Library, UrduPoint, ELIB.PK), the Dataset and Model Agent (local
+dataset/model files), and the local TF-IDF/transformer models
+(labelled local). Only sources actually searched or read in that
+run are listed; no searched source, count, or link is invented.
+Collection finishes before the agents start, so the background-job
+status carries the real `collection_log` and stage while polling.
+
 ### Verdict first, long vertical result
 
 Every result starts with one very large word — **REAL NEWS**,

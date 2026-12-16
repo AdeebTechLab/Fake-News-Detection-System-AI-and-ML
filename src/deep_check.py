@@ -34,6 +34,7 @@ from pathlib import Path
 import time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 
+from src.collection_log import build_collection_log
 from src.claims import STRICT_EDITOR_RULES, entities_dates_numbers, \
     two_sentences
 from src.evidence import classify_source, dedupe_sources, extract_claim
@@ -645,6 +646,12 @@ def build_context(headline: str, text: str, ml_result: dict,
             "syndicated_copies": item.get("syndicated_copies", 0),
         })
     language = (ml_result.get("language") or {})
+    dataset_record = dataset_and_model_record(
+        ml_result, transformer_result)
+    collection_log = build_collection_log(
+        ml_result=ml_result, transformer=transformer_result,
+        evidence=evidence, knowledge=knowledge,
+        dataset_record=dataset_record)
     return {
         "headline": headline,
         "text_excerpt": text,
@@ -687,6 +694,10 @@ def build_context(headline: str, text: str, ml_result: dict,
             "sources_with_results": [
                 _screen_safe(x) for x in
                 (knowledge.get("sources_with_results") or [])][:7],
+            "source_statuses": [
+                entry for entry in
+                (knowledge.get("source_statuses") or [])[:7]
+                if isinstance(entry, dict)],
             "items": knowledge_items,
             "note": ("Background information collected by the "
                      "Knowledge Sources Agent from Wikipedia, IMF, "
@@ -699,8 +710,8 @@ def build_context(headline: str, text: str, ml_result: dict,
                      "never decides a current claim alone."),
         },
         "source_collection": source_collection,
-        "dataset_and_model": dataset_and_model_record(
-            ml_result, transformer_result),
+        "dataset_and_model": dataset_record,
+        "collection_log": collection_log,
         "agent_jobs": AGENT_ROLES,
         "output_rule": ("Agents work together internally; the user "
                         "sees ONE final answer only, generated once "
@@ -1309,6 +1320,7 @@ def build_final_answer(report: dict, context: dict) -> dict:
                 "note", ""),
         },
         "source_collection": context.get("source_collection"),
+        "collection_log": context.get("collection_log") or {},
         "model_scores": {
             "tfidf": tfidf,
             "transformer": transformer,
@@ -1326,7 +1338,8 @@ def build_final_answer(report: dict, context: dict) -> dict:
         "limitations": report["limitations"],
         "what_is_still_unknown": _unknowns(report, context, disagree),
         "structure": ["Verdict", "Why", "Claim check", "Sources",
-                      "Background information", "Model scores",
+                      "Background information",
+                      "Where data was collected", "Model scores",
                       "What is still unknown"],
     }
 
@@ -1476,6 +1489,21 @@ def run_deep_check(headline: str, text: str, ml_result: dict,
                     "HEC National Digital Library", "UrduPoint",
                     "ELIB.PK"],
                 "sources_with_results": [],
+                "source_statuses": [{
+                    "source": name, "domains": domains,
+                    "status": "unavailable",
+                    "reason": "Knowledge source collection was "
+                              "unavailable.",
+                    "items_found": 0,
+                } for name, domains in (
+                    ("Wikipedia", ["en.wikipedia.org"]),
+                    ("IMF", ["imf.org"]),
+                    ("Pakpedia", ["pakpedia.pk"]),
+                    ("Urdu Wikipedia", ["ur.wikipedia.org"]),
+                    ("HEC National Digital Library",
+                     ["digitallibrary.edu.pk", "hec.gov.pk"]),
+                    ("UrduPoint", ["urdupoint.com"]),
+                    ("ELIB.PK", ["elib.pk"]))],
                 "message": ("Knowledge source collection was "
                             "unavailable; ML and CrewAI still ran.")}
     context = build_context(headline, text, ml_result, evidence, source,
@@ -1671,6 +1699,7 @@ def run_deep_check(headline: str, text: str, ml_result: dict,
         "one_final_answer": True,
         "agents": AGENT_ROLES,
         "source_collection": context.get("source_collection"),
+        "collection_log": context.get("collection_log") or {},
         "dataset_and_model": context.get("dataset_and_model"),
         "together_flow": ("Official sources + trusted websites + "
                           "fact-checkers + TF-IDF/transformer pattern "

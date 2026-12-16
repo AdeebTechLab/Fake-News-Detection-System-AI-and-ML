@@ -367,19 +367,31 @@ def parse_rss(data: bytes) -> list[dict]:
     return results
 
 
-def _search(query: str, fetcher=_fetch_rss,
-            language_code: str = "en") -> tuple[list[dict], str | None]:
-    """Google News RSS first, Bing News RSS as fallback."""
-    errors = []
+def _search_detailed(query: str, fetcher=_fetch_rss,
+                     language_code: str = "en") -> tuple[list[dict], str | None, bool]:
+    """Google News RSS first, Bing News RSS as fallback.
+
+    Returns ``(items, via, answered)``.  ``answered`` is True when a
+    search index actually responded, even with zero results, so the
+    collection log can honestly separate "searched, nothing
+    relevant" from "search unavailable".
+    """
+    answered = False
     for name, build in (("Google News", _google_url), ("Bing News", _bing_url)):
         try:
             items = parse_rss(fetcher(build(query, language_code)))
+            answered = True
             if items:
-                return items, name
-            errors.append(f"{name}: no results")
-        except Exception as exc:  # network, HTTP, parse — degrade, never crash
-            errors.append(f"{name}: {type(exc).__name__}")
-    return [], None
+                return items, name, True
+        except Exception:  # network, HTTP, parse — degrade, never crash
+            continue
+    return [], None, answered
+
+
+def _search(query: str, fetcher=_fetch_rss,
+            language_code: str = "en") -> tuple[list[dict], str | None]:
+    items, via, _answered = _search_detailed(query, fetcher, language_code)
+    return items, via
 
 
 # ----------------------------------------------------------------------
@@ -652,6 +664,27 @@ def _prepare(items: list[dict], claim_info: dict, kind: str) -> list[dict]:
 
 
 # ----------------------------------------------------------------------
+
+_COLLECTORS = (
+    ("official", "Official Source Agent",
+     "Official government/institution websites"),
+    ("trusted", "External Website Research Agent",
+     "Trusted news outlets"),
+    ("factcheck", "Fact-Checking Agent", "Fact-checkers"),
+)
+
+
+def _collection_searches(status: str, reason: str,
+                         domains_by_group: dict | None = None) -> list[dict]:
+    domains_by_group = domains_by_group or {}
+    return [{
+        "collector": collector, "group": group, "source": label,
+        "domains": list(domains_by_group.get(group) or []),
+        "status": status, "reason": reason, "via": None,
+        "raw_count": 0, "items_found": 0,
+    } for group, collector, label in _COLLECTORS]
+
+
 def search_evidence(headline: str, body: str, language_code: str = "en",
                     content_type: str = "article", fetcher=None) -> dict:
     """Run the evidence search and return the evidence verdict dict.
@@ -671,6 +704,7 @@ def search_evidence(headline: str, body: str, language_code: str = "en",
                           "fact_checkers": 0,
                           "independent_sources": 0, "websites": []},
         "searched_with": None,
+        "collection": {"status": "unavailable", "searches": []},
         "note": ("Evidence is separate from the writing-style model. "
                  "SignalLens searches official government/institution "
                  "websites first, then trusted news outlets and "
@@ -680,6 +714,12 @@ def search_evidence(headline: str, body: str, language_code: str = "en",
                  "checker can promise 100%."),
     }
     if language_code == "pa":
+        base["collection"] = {
+            "status": "skipped",
+            "searches": _collection_searches(
+                "skipped",
+                "Skipped for Punjabi text, so Punjabi script is not "
+                "sent to outside search services.")}
         base.update(
             state="not_searched",
             headline="Evidence not searched for Punjabi",
@@ -689,12 +729,21 @@ def search_evidence(headline: str, body: str, language_code: str = "en",
         return base
     if not evidence_enabled():
         base["summary"] = "Evidence search is switched off on this server."
+        base["collection"] = {
+            "status": "skipped",
+            "searches": _collection_searches(
+                "skipped", "Evidence search is switched off on this server.")}
         return base
 
     claim_info = extract_claim(headline, body)
     base["claim"] = claim_info["claim"]
     base["query_terms"] = claim_info["terms"]
     if len(claim_info["terms"]) < 3:
+        base["collection"] = {
+            "status": "skipped",
+            "searches": _collection_searches(
+                "skipped",
+                "Not enough specific names or facts to search.")}
         base.update(
             state="not_found",
             headline="Not enough detail to search",
@@ -724,21 +773,41 @@ def search_evidence(headline: str, body: str, language_code: str = "en",
     fetch = fetcher or _fetch_rss
     try:
         with ThreadPoolExecutor(max_workers=3) as pool:
-            official_future = pool.submit(_search, official_query, fetch, language_code)
-            trusted_future = pool.submit(_search, trusted_query, fetch, language_code)
-            factcheck_future = pool.submit(_search, factcheck_query, fetch, language_code)
-            official_items, official_via = official_future.result(timeout=SEARCH_TIMEOUT * 3)
-            trusted_items, trusted_via = trusted_future.result(timeout=SEARCH_TIMEOUT * 3)
-            factcheck_items, factcheck_via = factcheck_future.result(timeout=SEARCH_TIMEOUT * 3)
+            official_future = pool.submit(
+                _search_detailed, official_query, fetch, language_code)
+            trusted_future = pool.submit(
+                _search_detailed, trusted_query, fetch, language_code)
+            factcheck_future = pool.submit(
+                _search_detailed, factcheck_query, fetch, language_code)
+            official_items, official_via, official_answered = \
+                official_future.result(timeout=SEARCH_TIMEOUT * 3)
+            trusted_items, trusted_via, trusted_answered = \
+                trusted_future.result(timeout=SEARCH_TIMEOUT * 3)
+            factcheck_items, factcheck_via, factcheck_answered = \
+                factcheck_future.result(timeout=SEARCH_TIMEOUT * 3)
     except Exception:
         base["summary"] = ("The live search did not answer in time. "
                            "The writing-style result above still stands.")
+        base["collection"] = {
+            "status": "unavailable",
+            "searches": _collection_searches(
+                "unavailable", "The live search did not answer in time.",
+                {"official": _OFFICIAL_SITES,
+                 "trusted": sorted(TRUSTED_OUTLETS),
+                 "factcheck": _FACTCHECK_SITES})}
         return base
 
-    if official_via is None and trusted_via is None and factcheck_via is None:
+    if not (official_answered or trusted_answered or factcheck_answered):
         base["summary"] = ("The live search could not be reached. "
                            "The writing-style result above still stands — "
                            "check a trusted outlet yourself.")
+        base["collection"] = {
+            "status": "unavailable",
+            "searches": _collection_searches(
+                "unavailable", "The live search could not be reached.",
+                {"official": _OFFICIAL_SITES,
+                 "trusted": sorted(TRUSTED_OUTLETS),
+                 "factcheck": _FACTCHECK_SITES})}
         return base
 
     official = _prepare(official_items, claim_info, "official")
@@ -780,6 +849,38 @@ def search_evidence(headline: str, body: str, language_code: str = "en",
             "websites": websites,
         },
     )
+    _search_meta = {
+        "official": (official_via, official_answered,
+                     len(official_items), len(official),
+                     list(_OFFICIAL_SITES)),
+        "trusted": (trusted_via, trusted_answered,
+                    len(trusted_items), len(trusted),
+                    sorted(TRUSTED_OUTLETS)),
+        "factcheck": (factcheck_via, factcheck_answered,
+                      len(factcheck_items), len(factchecks),
+                      list(_FACTCHECK_SITES)),
+    }
+    _searches = []
+    for _group, _collector, _label in _COLLECTORS:
+        _via, _answered, _raw, _found, _domains = _search_meta[_group]
+        if _found:
+            _status, _reason = "collected", ""
+        elif _answered:
+            _status = "searched_nothing_relevant"
+            _reason = ("Searched; no relevant matching report was "
+                       "collected from these websites.")
+        else:
+            _status = "unavailable"
+            _reason = "This search did not answer."
+        _searches.append({
+            "collector": _collector, "group": _group, "source": _label,
+            "domains": _domains, "status": _status, "reason": _reason,
+            "via": _via, "raw_count": _raw, "items_found": _found})
+    base["collection"] = {
+        "status": ("completed" if any(
+            s["status"] == "collected" for s in _searches)
+            else "searched"),
+        "searches": _searches}
     speech = content_type == "youtube_transcript"
     speech_note = (" Searched from the video title and key spoken terms; "
                    "speech claims are harder to match exactly." if speech else "")

@@ -55,8 +55,14 @@ class DeepCheckJobStore:
         for job_id in expired:
             del self._jobs[job_id]
 
-    def create(self, work: Callable[[], dict]) -> dict:
-        """Start ``work`` in a daemon thread and return public status."""
+    def create(self, work: Callable[[], dict],
+               progress: dict | None = None) -> dict:
+        """Start ``work`` in a daemon thread and return public status.
+
+        ``progress`` is real, already-known state (for example the
+        collection log gathered before the agents start) shown while
+        polling — never invented per-agent progress.
+        """
         now = time.time()
         job_id = uuid.uuid4().hex
         with self._lock:
@@ -68,6 +74,7 @@ class DeepCheckJobStore:
                 "updated_at_epoch": now,
                 "result": None,
                 "error": None,
+                "progress": dict(progress or {}),
             }
 
         def runner() -> None:
@@ -103,6 +110,13 @@ class DeepCheckJobStore:
         return self.public(job_id) or {
             "job_id": job_id, "status": "queued"}
 
+    def update_progress(self, job_id: str, progress: dict) -> None:
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job is not None:
+                job["progress"] = dict(progress or {})
+                job["updated_at_epoch"] = time.time()
+
     def _update(self, job_id: str, *, status: str,
                 result: dict | None = None,
                 error: dict | None = None) -> None:
@@ -136,6 +150,13 @@ class DeepCheckJobStore:
                     0, int(self.ttl_seconds
                            - (now - job["updated_at_epoch"]))),
             }
+            progress = job.get("progress") or {}
+            if progress:
+                view["progress"] = progress
+                view["stage"] = progress.get("stage")
+                view["stage_label"] = progress.get("stage_label")
+                if progress.get("collection_log"):
+                    view["collection_log"] = progress["collection_log"]
             if job["status"] == "completed":
                 view["result"] = job["result"]
             elif job["status"] == "failed":

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 
+from src.collection_log import build_collection_log
 from src.overall import display_verdict_for
 
 _REMOVED_SCRIPT_RE = re.compile("[\u0900-\u097f\ua8e0-\ua8ff\u0a00-\u0a7f]+")
@@ -135,6 +136,16 @@ def _background(knowledge: dict | None) -> dict:
         "sources_with_results": [_safe(x, 80) for x in
                                  (knowledge.get(
                                      "sources_with_results") or [])][:7],
+        "source_statuses": [{
+            "source": _safe(entry.get("source"), 80),
+            "domains": [_safe(d, 80) for d in
+                        entry.get("domains") or []],
+            "status": _safe(entry.get("status"), 40),
+            "reason": _safe(entry.get("reason"), 300),
+            "items_found": entry.get("items_found", 0),
+            "source_type": _safe(entry.get("source_type"), 40),
+        } for entry in (knowledge.get("source_statuses") or [])[:7]
+            if isinstance(entry, dict)],
         "items": items,
         "note": _safe(knowledge.get("note"), 600),
     }
@@ -143,7 +154,8 @@ def _background(knowledge: dict | None) -> dict:
 def fallback_final_answer(overall: dict, evidence: dict | None,
                           claims: dict | None,
                           crewai: dict,
-                          knowledge: dict | None = None) -> dict:
+                          knowledge: dict | None = None,
+                          collection_log: dict | None = None) -> dict:
     """Deterministic one-answer fallback when CrewAI cannot finish."""
     overall = overall if isinstance(overall, dict) else {}
     status_map = {
@@ -178,13 +190,15 @@ def fallback_final_answer(overall: dict, evidence: dict | None,
         "sources_used": {"official": [], "fact_checkers": [],
                          "trusted_news": []},
         "background_information": _background(knowledge),
+        "collection_log": collection_log or {},
         "what_is_still_unknown": [
             "CrewAI did not complete, so this answer rests on the "
             "ML result and retrieved evidence only.",
             "This is verification support, not proof, and never 100%.",
         ],
         "structure": ["Verdict", "Why", "Claim check", "Sources",
-                      "Background information", "Model scores",
+                      "Background information",
+                      "Where data was collected", "Model scores",
                       "What is still unknown"],
         "limitations": [
             _safe(crewai.get("message"), 500),
@@ -198,7 +212,8 @@ def build_combined(*, ml_result: dict, evidence: dict | None,
                    claims: dict | None, transformer: dict | None,
                    crewai: dict, final_answer: dict,
                    overall: dict | None = None,
-                   knowledge: dict | None = None) -> dict:
+                   knowledge: dict | None = None,
+                   dataset_record: dict | None = None) -> dict:
     """Build the stable combined/together response section."""
     ml = _ml_summary(ml_result)
     trans = _transformer_summary(transformer)
@@ -217,10 +232,23 @@ def build_combined(*, ml_result: dict, evidence: dict | None,
         "setup": [_safe(step, 500) for step in
                   (crewai.get("setup") or [])],
         "provider_order": ["gemini", "groq"],
-        "note": ("Ten CrewAI agents receive the ML scores, "
+        "note": ("Twelve CrewAI agents receive the ML scores, "
                  "transformer status, retrieved evidence and claims "
                  "together. Gemini runs first; Groq is fallback."),
     }
+    collection_log = build_collection_log(
+        ml_result=ml_result, transformer=transformer,
+        evidence=evidence, knowledge=knowledge,
+        dataset_record=dataset_record)
+    final_answer = dict(final_answer or {})
+    final_answer["collection_log"] = collection_log
+    structure = list(final_answer.get("structure") or [])
+    if structure and "Where data was collected" not in structure:
+        index = (structure.index("Background information") + 1
+                 if "Background information" in structure
+                 else len(structure))
+        structure.insert(index, "Where data was collected")
+        final_answer["structure"] = structure
     display = display_verdict_for(
         overall, {**ml_result, "real_percent": ml["real_percent"],
                   "fake_percent": ml["fake_percent"]},
@@ -259,6 +287,7 @@ def build_combined(*, ml_result: dict, evidence: dict | None,
         "evidence": evidence_part,
         "knowledge_sources": _background(
             knowledge or final_answer.get("background_information")),
+        "collection_log": collection_log,
         "crewai": crewai_part,
         "overall": overall or {},
         "display_verdict": display,

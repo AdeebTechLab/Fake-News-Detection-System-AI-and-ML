@@ -345,7 +345,7 @@ Response (abridged):
 | `/` | GET | Web interface |
 | `/api/predict` | POST | Classify `{"headline", "text"}` + live `evidence` (send `"evidence": false` to skip the search) |
 | `/api/predict-url` | POST | Extract + classify `{"url"}` (YouTube / X / news article) + live `evidence` |
-| `/api/deep-check` | POST | Optional CrewAI Deep Check for `{"headline", "text"}` or `{"url"}`; synchronous by default, or send `"async": true` for a background job (`202` + `job_id`). Gemini runs first, Groq is the sequential fallback; returns one `final_answer` labelled with the completing provider; agents cite only retrieved links |
+| `/api/deep-check` | POST | Optional CrewAI Deep Check for `{"headline", "text"}` or `{"url"}`; synchronous by default, or send `"async": true` for a background job (`202` + `job_id`). Gemini runs first, Groq is the sequential fallback; returns one `final_answer` labelled with the completing provider; agents cite only retrieved links; response and job status carry a `collection_log` (Where data was collected: collector/agent, website, domain, status, items found, real links) |
 | `/api/deep-check/<job_id>` | GET | Poll a background Deep Check job: queued/running/completed/failed, then the one final answer. Jobs expire after `SIGNALLENS_DEEP_JOB_TTL_SECONDS` (default 900) |
 | `/api/health` | GET | Service/model/storage status for deployment checks |
 | `/api/model` | GET | Full model card (dataset, metrics, comparison) |
@@ -653,7 +653,7 @@ under the strict-editor rules.
 
 Use **Run ML + CrewAI together** on the text tab, link tab, or result
 panel. One panel shows: 1) TF-IDF ML result, 2) transformer second
-opinion/status, 3) live evidence and claims, 4) CrewAI 9
+opinion/status, 3) live evidence and claims, 4) CrewAI 12
 agents/provider status (Gemini first, Groq fallback), and 5) one
 final answer. If CrewAI or a provider key is missing/fails, the ML,
 transformer status and evidence still show with the exact CrewAI

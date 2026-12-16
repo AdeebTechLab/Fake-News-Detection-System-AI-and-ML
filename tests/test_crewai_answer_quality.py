@@ -161,7 +161,8 @@ def test_final_answer_structure_sources_dates_unknowns():
     answer = build_final_answer(report, context)
     assert answer["structure"] == [
         "Verdict", "Why", "Claim check", "Sources",
-        "Background information", "Model scores",
+        "Background information", "Where data was collected",
+        "Model scores",
         "What is still unknown"]
     claim = answer["claims_table"][0]
     details = claim["supporting_sources"]

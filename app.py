@@ -74,7 +74,9 @@ load_project_env(Path(__file__).resolve().parent)
 
 from src.content_signals import date_context
 from src.database import SignalLensDatabase, valid_id
+from src.collection_log import build_collection_log
 from src.deep_check import (AGENT_ROLES, DeepCheckUnavailable,
+                            dataset_and_model_record,
                             deep_check_status, run_deep_check)
 from src.deep_jobs import DeepCheckJobStore, job_ttl_seconds
 from src.claims import verify_claims
@@ -915,9 +917,34 @@ def create_app(predictor: NewsPredictor | None = None,
                         "HEC National Digital Library",
                         "UrduPoint", "ELIB.PK"],
                     "sources_with_results": [],
+                    "source_statuses": [{
+                        "source": name, "domains": domains,
+                        "status": "unavailable",
+                        "reason": "Knowledge source collection was "
+                                  "unavailable.",
+                        "items_found": 0,
+                    } for name, domains in (
+                        ("Wikipedia", ["en.wikipedia.org"]),
+                        ("IMF", ["imf.org"]),
+                        ("Pakpedia", ["pakpedia.pk"]),
+                        ("Urdu Wikipedia", ["ur.wikipedia.org"]),
+                        ("HEC National Digital Library",
+                         ["digitallibrary.edu.pk", "hec.gov.pk"]),
+                        ("UrduPoint", ["urdupoint.com"]),
+                        ("ELIB.PK", ["elib.pk"]))],
                     "message": ("Knowledge source collection was "
                                 "unavailable; ML and CrewAI "
                                 "still ran.")}
+
+        # Collection is already done at this point (ML, transformer,
+        # evidence, claims, knowledge sources), so the log can be
+        # shown honestly while the agents run in the background job.
+        dataset_record = dataset_and_model_record(
+            result, transformer_result)
+        collection_log = build_collection_log(
+            ml_result=result, transformer=transformer_result,
+            evidence=evidence_result, knowledge=knowledge,
+            dataset_record=dataset_record)
 
         def finish_deep_check() -> dict:
             """Run ML + evidence + CrewAI together in one envelope."""
@@ -938,17 +965,20 @@ def create_app(predictor: NewsPredictor | None = None,
                 }
                 final_answer = fallback_final_answer(
                     overall, evidence_result, claim_report, crewai,
-                    knowledge=knowledge)
+                    knowledge=knowledge,
+                    collection_log=collection_log)
                 combined = build_combined(
                     ml_result=result, evidence=evidence_result,
                     claims=claim_report,
                     transformer=transformer_result, crewai=crewai,
                     final_answer=final_answer, overall=overall,
-                    knowledge=knowledge)
+                    knowledge=knowledge,
+                    dataset_record=dataset_record)
                 return {"ok": False, "status_code": 503, "payload": {
                     "error": exc.message, "code": exc.code,
                     "setup": exc.setup, "deep_check": False,
                     "combined": combined,
+                    "collection_log": combined["collection_log"],
                     "display_verdict": combined["display_verdict"],
                     "final_answer": final_answer,
                     "one_final_answer": True,
@@ -983,14 +1013,24 @@ def create_app(predictor: NewsPredictor | None = None,
                 ml_result=result, evidence=evidence_result,
                 claims=claim_report, transformer=transformer_result,
                 crewai=crewai, final_answer=report["final_answer"],
-                overall=overall, knowledge=knowledge)
+                overall=overall, knowledge=knowledge,
+                dataset_record=dataset_record)
+            report["collection_log"] = \
+                report["combined"]["collection_log"]
+            report["final_answer"] = \
+                report["combined"]["final_answer"]
             report["ml_result"] = report["combined"]["ml"]
             report["display_verdict"] = \
                 report["combined"]["display_verdict"]
             return {"ok": True, "status_code": 200, "payload": report}
 
         if async_requested:
-            job = deep_jobs.create(finish_deep_check)
+            job = deep_jobs.create(finish_deep_check, progress={
+                "stage": "agents_checking",
+                "stage_label": ("Data collected — CrewAI 12 agents "
+                                "are checking it together."),
+                "collection_log": collection_log,
+            })
             job["status_url"] = f"/api/deep-check/{job['job_id']}"
             job["message"] = (
                 "ML + CrewAI together started. TF-IDF, transformer, "

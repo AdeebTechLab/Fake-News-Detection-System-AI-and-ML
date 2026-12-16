@@ -24,8 +24,8 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
-from src.evidence import _relevance, _search, _term_in_text, \
-    dedupe_sources, extract_claim
+from src.evidence import _relevance, _search, _search_detailed, \
+    _term_in_text, dedupe_sources, extract_claim
 
 _REMOVED_SCRIPT_RE = re.compile(
     "[\u0900-\u097f\ua8e0-\ua8ff\u0a00-\u0a7f]+")
@@ -141,6 +141,14 @@ def _background_relevant(item: dict, claim_info: dict) -> float | None:
     return None
 
 
+def _source_statuses(status: str, reason: str) -> list[dict]:
+    return [{
+        "source": source["name"], "domains": list(source["domains"]),
+        "status": status, "reason": reason, "items_found": 0,
+        "source_type": source["source_type"],
+    } for source in KNOWLEDGE_SOURCES]
+
+
 def collect_knowledge(headline: str, text: str,
                       language_code: str = "en",
                       search_fn=None, wiki_fn=None) -> dict:
@@ -155,6 +163,7 @@ def collect_knowledge(headline: str, text: str,
         "items": [],
         "sources_checked": [s["name"] for s in KNOWLEDGE_SOURCES],
         "sources_with_results": [],
+        "source_statuses": [],
         "note": ("Background information only: Wikipedia, Urdu "
                  "Wikipedia and Pakpedia are reference sources, "
                  "ELIB.PK is a library catalogue, and HEC National "
@@ -163,16 +172,31 @@ def collect_knowledge(headline: str, text: str,
         "message": "",
     }
     if language_code == "pa":
+        base["status"] = "skipped"
+        base["sources_checked"] = []
+        base["source_statuses"] = _source_statuses(
+            "skipped",
+            "Skipped for Punjabi text, so Punjabi script is not "
+            "sent to outside services.")
         base["message"] = ("Knowledge sources are not searched for "
                            "Punjabi text, so Punjabi script is not "
                            "sent to outside services.")
         return base
     if os.environ.get("SIGNALLENS_KNOWLEDGE", "1") == "0":
+        base["status"] = "skipped"
+        base["sources_checked"] = []
+        base["source_statuses"] = _source_statuses(
+            "skipped", "Knowledge source collection is switched off.")
         base["message"] = "Knowledge source collection is switched off."
         return base
     claim_info = extract_claim(headline, text)
     if len(claim_info["terms"]) < 3:
-        base["status"] = "not_found"
+        base["status"] = "skipped"
+        base["sources_checked"] = []
+        base["source_statuses"] = _source_statuses(
+            "skipped",
+            "Not enough specific names or facts to collect "
+            "background information.")
         base["message"] = ("Not enough specific names or facts to "
                            "collect background information.")
         return base
@@ -186,10 +210,23 @@ def collect_knowledge(headline: str, text: str,
         if term.lower() not in [t.lower() for t in background_terms]:
             background_terms.append(term)
     query = " ".join(background_terms[:7])[:180].strip()
-    search = search_fn or (lambda q, lang: _search(q, language_code=lang))
+    if search_fn is None:
+        def search(q, lang):
+            items, via, answered = _search_detailed(
+                q, language_code=lang)
+            return items, via, answered
+    else:
+        def search(q, lang):
+            result = search_fn(q, lang)
+            if isinstance(result, tuple) and len(result) == 3:
+                return result
+            items, via = result
+            # Injected search answered unless it reports no index.
+            return items, via, via is not None
     wiki = wiki_fn or _wikipedia_items
 
-    def job(source: dict) -> list[dict]:
+    def job(source: dict) -> tuple[dict, list[dict], bool]:
+        answered = True
         try:
             if source["name"] == "Wikipedia":
                 raw = wiki("en", query)
@@ -198,9 +235,9 @@ def collect_knowledge(headline: str, text: str,
             else:
                 site_query = query + " (" + " OR ".join(
                     f"site:{d}" for d in source["domains"]) + ")"
-                raw, _via = search(site_query, language_code)
+                raw, _via, answered = search(site_query, language_code)
         except Exception:
-            return []
+            return source, [], False
         kept = []
         for item in raw or []:
             if not isinstance(item, dict):
@@ -240,18 +277,25 @@ def collect_knowledge(headline: str, text: str,
             entry["relevance"] = round(score, 2)
             kept.append(entry)
         kept.sort(key=lambda e: -e["relevance"])
-        return kept[:MAX_PER_SOURCE]
+        return source, kept[:MAX_PER_SOURCE], answered
 
     try:
         with ThreadPoolExecutor(max_workers=7) as pool:
             futures = [pool.submit(job, s) for s in KNOWLEDGE_SOURCES]
             collected = []
-            for future in futures:
+            per_source = {}
+            for source, future in zip(KNOWLEDGE_SOURCES, futures):
                 try:
-                    collected.extend(future.result(timeout=TIMEOUT * 3))
+                    _src, kept, answered = future.result(
+                        timeout=TIMEOUT * 3)
                 except Exception:
-                    continue
+                    kept, answered = [], False
+                per_source[source["name"]] = (kept, answered)
+                collected.extend(kept)
     except Exception:
+        base["source_statuses"] = _source_statuses(
+            "unavailable",
+            "Knowledge source collection did not answer in time.")
         base["message"] = ("Knowledge source collection did not "
                            "answer in time; ML and CrewAI still run.")
         return base
@@ -265,6 +309,25 @@ def collect_knowledge(headline: str, text: str,
     base["items"] = items
     base["sources_with_results"] = sorted(
         {i["source"] for i in items})
+    base["source_statuses"] = []
+    for source in KNOWLEDGE_SOURCES:
+        kept, answered = per_source.get(source["name"], ([], False))
+        found = sum(1 for i in items if i["source"] == source["name"])
+        if found:
+            status, reason = "collected", ""
+        elif answered:
+            status = "searched_nothing_relevant"
+            reason = ("Searched; no relevant background item was "
+                      "collected from this website.")
+        else:
+            status = "unavailable"
+            reason = "This website search did not answer."
+        base["source_statuses"].append({
+            "source": source["name"],
+            "domains": list(source["domains"]),
+            "status": status, "reason": reason,
+            "items_found": found,
+            "source_type": source["source_type"]})
     if items:
         base["status"] = "completed"
         base["message"] = (

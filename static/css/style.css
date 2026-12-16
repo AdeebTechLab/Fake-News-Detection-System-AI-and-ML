@@ -690,3 +690,41 @@ code {
 .background-list { display: grid; gap: 0.75rem; }
 .background-item { border-left: 3px solid var(--rule-dark); padding-left: 0.9rem; }
 .background-extract { margin: 0.35rem 0; line-height: 1.55; }
+
+/* Where data was collected — transparency table */
+.collection-log { margin: 1.4rem 0; padding: clamp(1.1rem, 2.6vw, 1.8rem); background: var(--sheet); border: 1px solid var(--rule-dark); }
+.collection-summary { font-weight: 700; color: var(--ink-soft); overflow-wrap: anywhere; }
+.collection-table-wrap { overflow-x: auto; border: 1px solid var(--rule); }
+.collection-table { width: 100%; min-width: 0; table-layout: fixed; border-collapse: collapse; background: var(--paper); }
+.collection-table th:nth-child(1) { width: 17%; }
+.collection-table th:nth-child(2) { width: 15%; }
+.collection-table th:nth-child(3) { width: 17%; }
+.collection-table th:nth-child(4) { width: 21%; }
+.collection-table th:nth-child(5) { width: 8%; }
+.collection-table th:nth-child(6) { width: 22%; }
+.collection-table th { text-align: left; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); padding: 0.75rem 0.85rem; border-bottom: 2px solid var(--rule-dark); background: var(--sheet); }
+.collection-table td { vertical-align: top; padding: 0.8rem 0.85rem; border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
+.collection-table tbody tr:last-child td { border-bottom: none; }
+.collection-collector { font-weight: 700; }
+
+.collection-domain { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85rem; }
+.collection-count { text-align: center; font-weight: 800; font-size: 1.05rem; }
+.collection-pill { display: inline-block; white-space: normal; text-align: center; padding: 0.18rem 0.55rem; border: 1px solid var(--rule-dark); border-radius: 999px; font-size: 0.72rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; }
+.collection-pill.is-collected { background: var(--real-bg); color: var(--real); border-color: var(--real); }
+.collection-pill.is-searched_nothing_relevant { background: var(--warn-bg); color: var(--warn-ink); border-color: var(--warn-rule); }
+.collection-pill.is-unavailable, .collection-pill.is-skipped { background: var(--fake-bg); color: var(--red-dark); border-color: #e0a49e; }
+.collection-via, .collection-reason, .collection-item, .collection-item-meta { display: block; }
+.collection-via, .collection-reason, .collection-item-meta, .collection-none { color: var(--muted); font-size: 0.88rem; margin-top: 0.3rem; }
+.collection-item { margin-bottom: 0.55rem; }
+.collection-item:last-child { margin-bottom: 0; }
+.combined-nav { margin-bottom: 1rem; }
+@media (max-width: 760px) {
+  .collection-log { padding: 0.9rem; }
+  .collection-table { min-width: 0; }
+  .collection-table thead { display: none; }
+  .collection-table, .collection-table tbody, .collection-table tr, .collection-table td { display: block; width: 100%; }
+  .collection-table tr { padding: 0.6rem 0; border-bottom: 2px solid var(--rule-dark); }
+  .collection-table td { border-bottom: none; padding: 0.35rem 0.6rem; min-width: 0; }
+  .collection-count { text-align: left; }
+  .collection-count::before { content: "Items found: "; font-size: 0.85rem; color: var(--muted); }
+}
