@@ -18,9 +18,16 @@ POST /api/predict-url {"url": "https://..."} -> verdict JSON + source info
 POST /api/deep-check  {"headline": "...", "text": "..."} or {"url": "..."}
                       -> optional CrewAI agent report grounded in the
                       ML result + retrieved evidence (needs CrewAI +
-                      GEMINI_API_KEY; normal check needs neither)
-GET  /api/history     Paginated saved analyses (MongoDB, optional)
+                      GEMINI_API_KEY; normal check needs neither).
+                      Send {"async": true} for a background job (202 +
+                      job_id), then poll the status route below.  The
+                      default synchronous response is kept for API
+                      compatibility.
+GET  /api/deep-check/<job_id>  Background Deep Check job status/result
+GET  /api/history     Paginated saved analyses (MongoDB, optional;
+                      private by default in production)
 GET  /api/analysis/<id>  One saved analysis with prediction/evidence
+                      (same history-privacy guard)
 POST /api/analysis/<id>/feedback  Save a correction (MongoDB)
 POST /api/verify-claims {"headline": "...", "text": "..."} -> Phase 4
                       claim-by-claim verification report (also included
@@ -43,6 +50,7 @@ text, URLs or secrets, and stricter input typing.  See PHASE2_GUIDE.md.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -56,7 +64,7 @@ from flask import Flask, g, jsonify, render_template, request
 from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from src.env_loader import load_project_env
+from src.env_loader import is_placeholder_value, load_project_env
 
 # Load the private project-root .env (beside this file) BEFORE the
 # feature modules read GEMINI_API_KEY / MONGODB_URI.  Values already
@@ -68,6 +76,7 @@ from src.content_signals import date_context
 from src.database import SignalLensDatabase, valid_id
 from src.deep_check import (DeepCheckUnavailable, deep_check_status,
                             run_deep_check)
+from src.deep_jobs import DeepCheckJobStore, job_ttl_seconds
 from src.claims import verify_claims
 from src.evidence import search_evidence
 from src.link_extractor import LinkExtractionError, extract_from_url
@@ -123,6 +132,7 @@ DEFAULT_RATE_LIMITS = {
     "predict": (60, 600),
     "predict_url": (30, 600),
     "deep_check": (3, 600),
+    "deep_status": (180, 600),
     "verify_claims": (30, 600),
     "history": (60, 600),
     "feedback": (10, 600),
@@ -186,6 +196,7 @@ def _configured_rate_limits(overrides: dict | None) -> dict:
         "predict": (env_int("SIGNALLENS_PREDICT_LIMIT", 60), window),
         "predict_url": (env_int("SIGNALLENS_PREDICT_URL_LIMIT", 30), window),
         "deep_check": DEFAULT_RATE_LIMITS["deep_check"],
+        "deep_status": DEFAULT_RATE_LIMITS["deep_status"],
         "verify_claims": DEFAULT_RATE_LIMITS["verify_claims"],
         "history": DEFAULT_RATE_LIMITS["history"],
         "feedback": DEFAULT_RATE_LIMITS["feedback"],
@@ -259,6 +270,8 @@ def create_app(predictor: NewsPredictor | None = None,
     limits = _configured_rate_limits(rate_limits)
     limiter = SlidingWindowLimiter()
     app.config["SIGNALLENS_RATE_LIMITS"] = limits
+    deep_jobs = DeepCheckJobStore()
+    app.config["SIGNALLENS_DEEP_JOBS"] = deep_jobs
 
     def rate_limited(bucket: str):
         """None if allowed, else a ready 429 JSON response."""
@@ -277,6 +290,40 @@ def create_app(predictor: NewsPredictor | None = None,
         response.status_code = 429
         response.headers["Retry-After"] = str(decision.retry_after_seconds)
         return response
+
+    def _production_mode() -> bool:
+        return (os.environ.get("SIGNALLENS_ENV", "").strip().lower()
+                in {"production", "prod"}
+                or os.environ.get("RENDER", "").strip().lower()
+                in {"1", "true", "yes"})
+
+    def _history_readable() -> bool:
+        """Saved-history read guard.
+
+        Local use stays easy.  In production, reads are private by
+        default: the operator must either explicitly opt in with
+        SIGNALLENS_PUBLIC_HISTORY=1 or send the private admin token
+        in the X-SignalLens-Admin-Token header.  Placeholder/short
+        tokens never work, and comparison is constant-time.
+        """
+        if not _production_mode():
+            return True
+        if os.environ.get("SIGNALLENS_PUBLIC_HISTORY", "").strip() == "1":
+            return True
+        expected = os.environ.get("SIGNALLENS_ADMIN_TOKEN", "").strip()
+        supplied = request.headers.get(
+            "X-SignalLens-Admin-Token", "").strip()
+        return bool(
+            len(expected) >= 16
+            and not is_placeholder_value(expected)
+            and supplied
+            and hmac.compare_digest(supplied, expected))
+
+    def _history_private_response():
+        return jsonify(
+            error=("Saved history is private on this server. "
+                   "The normal check still works."),
+            code="history_private"), 403
 
     model_error: str | None = None
     if predictor is None:
@@ -388,9 +435,16 @@ def create_app(predictor: NewsPredictor | None = None,
             languages=([lang["code"] for lang in predictor.language_summaries()]
                        if predictor else []),
             evidence_search=evidence,
-            deep_check=deep_check_status(),
+            deep_check={**deep_check_status(),
+                        "async_jobs": True,
+                        "job_ttl_seconds": job_ttl_seconds()},
             transformer=transformer_status(),
-            storage=database.status(),
+            storage={**database.status(),
+                     "history_readable": _history_readable(),
+                     "history_public_opt_in": (
+                         os.environ.get(
+                             "SIGNALLENS_PUBLIC_HISTORY", "").strip()
+                         == "1")},
             error=model_error,
         ), (200 if predictor else 503)
 
@@ -442,6 +496,8 @@ def create_app(predictor: NewsPredictor | None = None,
         limited = rate_limited("history")
         if limited is not None:
             return limited
+        if not _history_readable():
+            return _history_private_response()
         try:
             page = int(request.args.get("page", "1"))
             page_size = int(request.args.get("page_size", "10"))
@@ -458,6 +514,8 @@ def create_app(predictor: NewsPredictor | None = None,
         limited = rate_limited("history")
         if limited is not None:
             return limited
+        if not _history_readable():
+            return _history_private_response()
         if not database.configured:
             return jsonify(error="MongoDB storage is not configured "
                                  "on this server.",
@@ -820,39 +878,73 @@ def create_app(predictor: NewsPredictor | None = None,
         claim_report = _run_claims(
             headline, text, result, content_type=content_type,
             source=source) if evidence else None
-        try:
-            report = run_deep_check(
-                headline, text, result, evidence_result, source=source,
-                runner=deep_runner, claim_verification=claim_report,
-                transformer_scorer=transformer_scorer)
-        except DeepCheckUnavailable as exc:
-            # Honest status even when CrewAI cannot run: TF-IDF result
-            # and transformer availability are reported, never faked.
-            return jsonify(error=exc.message, code=exc.code,
-                           setup=exc.setup, deep_check=False,
-                           transformer=transformer_status(),
-                           ml_result={
-                               "verdict": result["verdict"],
-                               "confidence_percent":
-                                   result["confidence_percent"],
-                               "language": result["language"]["name"],
-                           }), 503
-        analysis_id = payload.get("analysis_id")
-        if not (isinstance(analysis_id, str)
-                and database.analysis_exists(analysis_id)):
-            analysis_id = database.save_analysis(
-                input_type="url" if url else "text",
-                headline=headline, text=text, result=result,
-                evidence=evidence_result, source=source,
-                claim_verification=claim_report)
-        deep_id = database.save_deep_check(
-            analysis_id=analysis_id, report=report)
-        report["analysis_id"] = analysis_id
-        report["storage"] = {"saved": deep_id is not None,
-                             "configured": database.configured}
-        # One final answer only: no duplicate claim-verification /
-        # evidence / model sections ride along with Deep Check.
-        return jsonify(report)
+        requested_analysis_id = payload.get("analysis_id")
+        async_requested = payload.get("async", False)
+        if not isinstance(async_requested, bool):
+            return jsonify(error="'async' must be true or false.",
+                           code="invalid_input"), 400
+
+        def finish_deep_check() -> dict:
+            """Run agents and return an ok/error payload envelope."""
+            try:
+                report = run_deep_check(
+                    headline, text, result, evidence_result,
+                    source=source, runner=deep_runner,
+                    claim_verification=claim_report,
+                    transformer_scorer=transformer_scorer)
+            except DeepCheckUnavailable as exc:
+                # Honest status even when CrewAI cannot run: TF-IDF
+                # result and transformer availability are reported,
+                # never faked.
+                return {"ok": False, "status_code": 503, "payload": {
+                    "error": exc.message, "code": exc.code,
+                    "setup": exc.setup, "deep_check": False,
+                    "transformer": transformer_status(),
+                    "ml_result": {
+                        "verdict": result["verdict"],
+                        "confidence_percent":
+                            result["confidence_percent"],
+                        "language": result["language"]["name"],
+                    }}}
+            analysis_id = requested_analysis_id
+            if not (isinstance(analysis_id, str)
+                    and database.analysis_exists(analysis_id)):
+                analysis_id = database.save_analysis(
+                    input_type="url" if url else "text",
+                    headline=headline, text=text, result=result,
+                    evidence=evidence_result, source=source,
+                    claim_verification=claim_report)
+            deep_id = database.save_deep_check(
+                analysis_id=analysis_id, report=report)
+            report["analysis_id"] = analysis_id
+            report["storage"] = {"saved": deep_id is not None,
+                                 "configured": database.configured}
+            # One final answer only: no duplicate claim-verification /
+            # evidence / model sections ride along with Deep Check.
+            return {"ok": True, "status_code": 200, "payload": report}
+
+        if async_requested:
+            job = deep_jobs.create(finish_deep_check)
+            job["status_url"] = f"/api/deep-check/{job['job_id']}"
+            job["message"] = (
+                "Deep Check started. The nine agents are working "
+                "together; one final answer will appear when ready.")
+            return jsonify(job), 202
+        outcome = finish_deep_check()
+        return jsonify(outcome["payload"]), outcome["status_code"]
+
+    @app.get("/api/deep-check/<job_id>")
+    def deep_check_job(job_id):
+        limited = rate_limited("deep_status")
+        if limited is not None:
+            return limited
+        job = deep_jobs.public(job_id)
+        if job is None:
+            return jsonify(
+                error=("Deep Check job not found or expired. "
+                       "Run Deep Check again."),
+                code="deep_check_job_expired"), 404
+        return jsonify(job)
 
     return app
 
@@ -862,4 +954,5 @@ app = create_app()
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", "5000"))
     debug = os.environ.get("FLASK_DEBUG", "0") == "1"
-    app.run(host="127.0.0.1", port=port, debug=debug)
+    app.run(host="127.0.0.1", port=port, debug=debug,
+            threaded=True)

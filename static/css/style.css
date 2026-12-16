@@ -352,7 +352,7 @@ code {
   border: 1px solid var(--rule-dark); border-top: 6px solid var(--ink);
   background: var(--paper); padding: 1rem 1.1rem; margin: 0 0 1.3rem;
 }
-.evidence-box.is-supported { border-top-color: var(--real); }
+.evidence-box.is-supported, .evidence-box.is-one_trusted { border-top-color: var(--real); }
 .evidence-box.is-fact_check_found, .evidence-box.is-mixed { border-top-color: var(--red); }
 .evidence-box.is-not_found, .evidence-box.is-unavailable,
 .evidence-box.is-not_searched { border-top-color: var(--warn-rule); }

@@ -14,7 +14,9 @@ Rules that keep this safe and predictable:
   app; the optional features simply stay off, exactly as before.
 * Only ``KEY=value`` lines are read.  ``export KEY=value``, blank
   lines, ``#`` comments, surrounding spaces and single/double quotes
-  around the value are accepted.  Empty values are skipped.
+  around the value are accepted.  Empty values and obvious example
+  placeholders copied from ``.env.example`` are skipped, so they
+  count as unset instead of causing confusing provider errors.
 """
 
 from __future__ import annotations
@@ -25,6 +27,39 @@ from pathlib import Path
 
 _KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _MAX_ENV_BYTES = 256 * 1024
+
+_PLACEHOLDER_VALUES = {
+    "changeme", "placeholder", "none", "null", "your-api-key",
+    "your_api_key", "your_private_key_here", "your-private-key-here",
+    "paste-key-here", "paste-your-real-key-here",
+    "paste-gemini-key-here", "paste-mongodb-uri-here",
+    "paste-your-connection-string-here",
+    "replace_with_your_gemini_key", "replace_with_your_groq_key",
+    "replace_with_your_mongodb_uri",
+    "replace_with_your_admin_token",
+}
+_PLACEHOLDER_PREFIXES = (
+    "replace_with_your_", "replace-with-your-", "paste-your-",
+    "paste_your_", "your_",
+)
+
+
+def is_placeholder_value(value: str) -> bool:
+    """True for example text that must count as 'not set'.
+
+    This is deliberately conservative: ordinary values that merely
+    contain a word such as "your" are not rejected.  Angle-bracket
+    template parts (``<username>`` etc.) anywhere in a value mark it
+    as an unfinished example, which is exactly how copied MongoDB
+    connection strings fail.
+    """
+    text = (value or "").strip().strip("\"'")
+    low = text.lower()
+    if not low or low in _PLACEHOLDER_VALUES:
+        return True
+    if low.startswith(_PLACEHOLDER_PREFIXES):
+        return True
+    return bool(re.search(r"<[a-z][a-z0-9_-]*>", low))
 
 
 def _parse_value(raw: str) -> str:
@@ -56,7 +91,7 @@ def parse_env_text(text: str) -> dict[str, str]:
         if not _KEY_RE.match(key):
             continue
         value = _parse_value(raw_value)
-        if value:
+        if value and not is_placeholder_value(value):
             values[key] = value
     return values
 

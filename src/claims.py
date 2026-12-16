@@ -34,9 +34,8 @@ import hashlib
 import os
 import re
 from datetime import datetime, timezone
-from urllib.parse import urlparse
 
-from src.content_signals import date_context, has_breaking_language
+from src.content_signals import date_context
 from src.evidence import search_evidence
 
 STATUSES = (

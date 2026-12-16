@@ -11,7 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app import create_app  # noqa: E402
-from src.deep_check import AGENT_NAMES, build_context, run_deep_check  # noqa: E402
+from src.deep_check import AGENT_NAMES, run_deep_check  # noqa: E402
 from src.transformer_inference import (predict_transformer,  # noqa: E402
                                        transformer_status)
 

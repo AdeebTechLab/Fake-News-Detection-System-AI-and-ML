@@ -15,7 +15,7 @@ import urllib.parse
 # Established outlets with editorial standards, matched on the domain
 # (subdomains included).  This is a small hand-kept list, not a rating
 # service; absence means "unknown", not "untrustworthy".
-KNOWN_OUTLETS = {
+TRUSTED_OUTLETS = {
     "dawn.com": "Dawn",
     "geo.tv": "Geo News",
     "arynews.tv": "ARY News",
@@ -25,11 +25,32 @@ KNOWN_OUTLETS = {
     "dailytimes.com.pk": "Daily Times",
     "nation.com.pk": "The Nation",
     "samaa.tv": "Samaa TV",
+    "pakistantoday.com.pk": "Pakistan Today",
+    "humnews.pk": "Hum News",
+    "aaj.tv": "Aaj News",
+    "dunyanews.tv": "Dunya News",
+    "dunya.com.pk": "Daily Dunya",
+    "express.pk": "Express News",
+    "jang.com.pk": "Daily Jang",
+    "nawaiwaqt.com.pk": "Nawa-i-Waqt",
+    "bolnews.com": "BOL News",
+    "dawnnews.tv": "Dawn News",
+    "aryurdu.tv": "ARY News Urdu",
+    "pakobserver.net": "Pakistan Observer",
+    "dailypakistan.com.pk": "Daily Pakistan",
     "bbc.com": "BBC News",
     "bbc.co.uk": "BBC News",
     "reuters.com": "Reuters",
     "apnews.com": "Associated Press",
     "aljazeera.com": "Al Jazeera",
+}
+
+# Link context also recognises the national wire and the main
+# Pakistani fact-checker. Evidence search treats those separately
+# (official / fact-check), so they are not in TRUSTED_OUTLETS above.
+KNOWN_OUTLETS = {
+    **TRUSTED_OUTLETS,
+    "app.com.pk": "Associated Press of Pakistan",
     "sochfactcheck.com": "Soch Fact Check",
 }
 
@@ -37,7 +58,8 @@ KNOWN_OUTLETS = {
 def source_trust(url: str) -> dict:
     """Return {domain, known_outlet, label, note} for a checked link."""
     host = (urllib.parse.urlparse(url).hostname or "").lower()
-    if host.endswith(".gov.pk") or host == "gov.pk":
+    if host.endswith(".gov.pk") or host == "gov.pk" or host in {
+            "sbp.org.pk", "ogra.org.pk", "nepra.org.pk", "secp.gov.pk"}:
         return {
             "domain": host,
             "known_outlet": "Official government website",

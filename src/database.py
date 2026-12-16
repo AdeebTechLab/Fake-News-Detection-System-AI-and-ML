@@ -100,7 +100,9 @@ class SignalLensDatabase:
                 or "<cluster>" in self.uri
                 or self.uri.lower() in {
                     "paste-your-connection-string-here",
-                    "paste-mongodb-uri-here"}):
+                    "paste-mongodb-uri-here",
+                    "replace_with_your_mongodb_uri",
+                    "replace-with-your-mongodb-uri"}):
             self.uri = ""
         self.database_name = (
             database or os.environ.get("MONGODB_DATABASE")

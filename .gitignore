@@ -7,17 +7,10 @@ venv/
 !.env.example
 .venv-crew/
 # Raw dataset is re-downloaded automatically by `python -m src.train`
-data/raw/*.csv
-data/raw/*.zip
-data/raw/*.xlsx
-# Cached current-news article text (outlets' copyrighted text; the
-# provenance file data/current_data_provenance.json is kept instead)
-data/raw/*.json
+data/raw/**
+!data/raw/.gitkeep
 .pytest_cache/
 
-# Downloaded HF / Hook-and-Bait raw datasets (re-downloaded by training)
-data/raw/hf/
-data/raw/hook_bait/
 
 # Optional transformer experiment outputs (heavy; never ship in ZIP)
 models/transformer-experiment/
@@ -26,3 +19,11 @@ signallens-transformer-output/
 signallens-transformer-output.zip
 signallens-transformer-output-predictions.csv
 data/transformer/
+
+# Local editor / test / coverage artifacts
+.DS_Store
+*.log
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/

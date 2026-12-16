@@ -14,13 +14,16 @@ source links SignalLens already retrieved, so they cannot invent
 evidence.  Their verdict stays separate from the ML probability, and
 "no matching report found" is never treated as proof of fake news.
 
-CrewAI and a Gemini key are both optional.  If either is missing the
-app still runs and Deep Check returns a clear setup message.
+CrewAI and provider keys are optional.  Gemini is tried first and
+Groq is the sequential fallback when both keys are configured; either
+provider can run alone.  If CrewAI or both keys are missing the app
+still runs and Deep Check returns a clear setup message.
 """
 
 from __future__ import annotations
 
 import importlib.util
+import multiprocessing
 import json
 import os
 import re
@@ -78,6 +81,11 @@ STATUSES = {
 }
 
 DEFAULT_MODEL = "gemini/gemini-3.5-flash-lite"
+# Groq model ID (not a CrewAI prefix).  GPT-OSS 120B is Groq's
+# current production agentic model; older Llama 3.3 tutorials may
+# not work on free/developer accounts.
+DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
+GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 MAX_INPUT_CHARS = 6_000
 MAX_CLAIMS = 6
 MAX_CITATIONS = 8
@@ -108,21 +116,33 @@ _PLACEHOLDER_KEYS = {
     "your_api_key", "api-key-here", "gemini-api-key", "changeme",
     "placeholder", "none", "null", "your_private_key_here",
     "your-private-key-here", "paste-gemini-key-here",
+    "replace_with_your_gemini_key", "replace-with-your-gemini-key",
+    "replace_with_your_groq_key", "replace-with-your-groq-key",
+    "paste-groq-key-here", "your-groq-api-key",
 }
+
+
+def _clean_key(value: str | None) -> str:
+    key = (value or "").strip().strip('"\'')
+    if key.lower() in _PLACEHOLDER_KEYS or len(key) < 10:
+        return ""
+    return key
 
 
 def _api_key() -> str:
     """Gemini key from the environment only.
 
-    Placeholder text copied from the guide (``paste-key-here``) counts
-    as *no key*, so the user gets the clear setup message instead of
-    a confusing Gemini authentication error.
+    Placeholder text copied from the guide counts as *no key*, so
+    the user gets the clear setup message instead of a confusing
+    provider authentication error.
     """
-    key = (os.environ.get("GEMINI_API_KEY")
-           or os.environ.get("GOOGLE_API_KEY") or "").strip().strip('"\'')
-    if key.lower() in _PLACEHOLDER_KEYS or len(key) < 10:
-        return ""
-    return key
+    return _clean_key(os.environ.get("GEMINI_API_KEY")
+                      or os.environ.get("GOOGLE_API_KEY"))
+
+
+def _groq_api_key() -> str:
+    """Groq key from the environment only; placeholders are unset."""
+    return _clean_key(os.environ.get("GROQ_API_KEY"))
 
 
 def _model_name() -> str:
@@ -135,13 +155,83 @@ def _model_name() -> str:
     return model
 
 
-def _classify_crew_error(exc: Exception) -> DeepCheckUnavailable:
+def _groq_model_name() -> str:
+    """Configured Groq model ID, e.g. ``openai/gpt-oss-120b``."""
+    model = (os.environ.get("SIGNALLENS_GROQ_MODEL")
+             or DEFAULT_GROQ_MODEL).strip()
+    if not re.fullmatch(r"[A-Za-z0-9._/-]+", model):
+        return DEFAULT_GROQ_MODEL
+    if model.startswith("groq/"):
+        model = model[len("groq/"):]
+    return model
+
+
+def _groq_crew_model() -> str:
+    """CrewAI model string for Groq's OpenAI-compatible endpoint.
+
+    CrewAI 1.15 selects its OpenAI-compatible provider from the
+    ``openai/`` prefix and sends the rest as the model ID to
+    ``base_url``.  Groq's own GPT-OSS IDs already start with
+    ``openai/``, so they need the CrewAI prefix added once more:
+    ``openai/openai/gpt-oss-120b``.  A plain Groq ID such as
+    ``llama-3.3-70b-versatile`` becomes
+    ``openai/llama-3.3-70b-versatile``.
+    """
+    model = _groq_model_name()
+    if model.startswith("openai/openai/"):
+        return model
+    if model.startswith("openai/gpt-oss"):
+        return "openai/" + model
+    if model.startswith("openai/"):
+        return model
+    return "openai/" + model
+
+
+def _configured_providers() -> list[dict]:
+    """Configured providers in fallback order: Gemini, then Groq."""
+    providers = []
+    gemini_key = _api_key()
+    if gemini_key:
+        providers.append({
+            "name": "gemini", "label": "Gemini",
+            "api_key": gemini_key, "model": _model_name(),
+            "crew_model": _model_name(), "base_url": None,
+            "key_env": "GEMINI_API_KEY",
+            "model_env": "SIGNALLENS_GEMINI_MODEL",
+        })
+    groq_key = _groq_api_key()
+    if groq_key:
+        providers.append({
+            "name": "groq", "label": "Groq",
+            "api_key": groq_key, "model": _groq_model_name(),
+            "crew_model": _groq_crew_model(),
+            "base_url": GROQ_BASE_URL,
+            "key_env": "GROQ_API_KEY",
+            "model_env": "SIGNALLENS_GROQ_MODEL",
+        })
+    return providers
+
+
+def _public_provider(provider: dict) -> dict:
+    return {key: provider.get(key) for key in (
+        "name", "label", "model", "crew_model", "base_url",
+        "key_env", "model_env")}
+
+
+def _classify_crew_error(exc: Exception,
+                         provider: dict | None = None) -> DeepCheckUnavailable:
     """Map a CrewAI/Gemini failure to a clear, safe user message.
 
     The raw provider error is never echoed (it can contain request
     details); only the category and the fix are shown.  The normal
     SignalLens result always still stands.
     """
+    provider = provider or {
+        "name": "gemini", "label": "Gemini", "model": _model_name(),
+        "key_env": "GEMINI_API_KEY",
+        "model_env": "SIGNALLENS_GEMINI_MODEL"}
+    pname = provider["name"]
+    label = provider["label"]
     detail = str(exc).lower()
     status = getattr(exc, "status_code", None) or getattr(
         getattr(exc, "response", None), "status_code", None)
@@ -151,64 +241,80 @@ def _classify_crew_error(exc: Exception) -> DeepCheckUnavailable:
             or "permission denied" in detail
             or "unauthenticated" in detail):
         return DeepCheckUnavailable(
-            "gemini_key_invalid",
-            "Gemini rejected the API key. The key may be wrong, "
+            f"{pname}_key_invalid",
+            f"{label} rejected the API key. The key may be wrong, "
             "deleted, or restricted." + tail,
-            ["Create a fresh key in Google AI Studio.",
-             "Put the new key in the project .env file "
-             "(GEMINI_API_KEY=... beside app.py) or set "
-             "$env:GEMINI_API_KEY in PowerShell -- never paste it "
-             "in chat or GitHub -- then restart SignalLens."])
+            [f"Create a fresh {label} key in its provider console.",
+             f"Put the new key in the project .env file "
+             f"({provider['key_env']}=... beside app.py) or set "
+             f"$env:{provider['key_env']} in PowerShell -- never "
+             "paste it in chat or GitHub -- then restart "
+             "SignalLens."])
     if (status == 429 or "429" in detail or "quota" in detail
             or "resource_exhausted" in detail
             or "resource exhausted" in detail
             or "rate limit" in detail or "too many requests" in detail):
         return DeepCheckUnavailable(
-            "gemini_quota",
-            "Gemini quota/rate limit reached. Deep Check uses six "
+            f"{pname}_quota",
+            f"{label} quota/rate limit reached. Deep Check uses nine "
             "agent turns, so free quota finishes quickly." + tail,
             ["Wait a few minutes and run Deep Check once more.",
-             "Check quota in Google AI Studio if it keeps failing."])
+             f"Check {label} quota/rate limits if it keeps failing."])
     if (status == 404 or "not found" in detail and "model" in detail
             or "model" in detail and "not supported" in detail
             or "unknown model" in detail):
         return DeepCheckUnavailable(
-            "gemini_model_unavailable",
-            f"Gemini model '{_model_name()}' is not available for "
-            "this key. Google may have renamed or retired it." + tail,
-            ["Remove SIGNALLENS_GEMINI_MODEL to use the default, or "
-             "set it to a current model, e.g. "
-             "$env:SIGNALLENS_GEMINI_MODEL = \"gemini/<model-name>\".",
+            f"{pname}_model_unavailable",
+            f"{label} model '{provider['model']}' is not available "
+            "for this key. The provider may have renamed or "
+            "retired it." + tail,
+            [f"Remove {provider['model_env']} to use the default, "
+             "or set it to a current model for this provider.",
              "Restart SignalLens after changing it."])
     if ("timed out" in detail or "timeout" in detail
             or "connection" in detail or "network" in detail
             or "getaddrinfo" in detail or "temporarily unavailable" in detail):
         return DeepCheckUnavailable(
-            "gemini_network",
-            "Deep Check could not reach Gemini (network/timeout). "
+            f"{pname}_network",
+            f"Deep Check could not reach {label} (network/timeout). "
             "Check the internet connection and try again." + tail)
     if "safety" in detail or "blocked" in detail and "content" in detail:
         return DeepCheckUnavailable(
-            "gemini_blocked",
-            "Gemini blocked this Deep Check request on safety "
+            f"{pname}_blocked",
+            f"{label} blocked this Deep Check request on safety "
             "grounds, so no agent verdict was produced." + tail)
     return DeepCheckUnavailable(
-        "crew_failed",
-        "Deep Check could not finish. Check the Gemini key, quota "
+        f"{pname}_failed",
+        f"Deep Check could not finish with {label}. Check the "
+        "provider key, quota "
         "and internet connection, then try again." + tail)
 
 
 def deep_check_status() -> dict:
-    """Setup state for health/UI.  Never exposes the key itself."""
+    """Setup state for health/UI.  Never exposes keys themselves."""
     package = importlib.util.find_spec("crewai") is not None
-    key = bool(_api_key())
+    gemini_key = bool(_api_key())
+    groq_key = bool(_groq_api_key())
+    configured = []
+    if gemini_key:
+        configured.append("gemini")
+    if groq_key:
+        configured.append("groq")
     python_ok = (3, 10) <= sys.version_info[:2] < (3, 14)
     return {
-        "available": bool(package and key),
+        "available": bool(package and configured),
         "crewai_installed": package,
-        "gemini_key_set": key,
+        "gemini_key_set": gemini_key,
+        "groq_key_set": groq_key,
+        "provider_order": ["gemini", "groq"],
+        "configured_providers": configured,
+        "fallback": ("Gemini first; if Gemini does not respond, "
+                     "Groq runs next. Either provider can run alone."),
         "python_supported": python_ok,
         "model": _model_name(),
+        "models": {"gemini": _model_name(),
+                   "groq": _groq_model_name()},
+        "groq_base_url": GROQ_BASE_URL,
         "transformer": transformer_status(),
         "agents": AGENT_ROLES,
         "one_final_answer": True,
@@ -220,7 +326,7 @@ def deep_check_status() -> dict:
     }
 
 
-def _require_setup() -> str:
+def _require_setup() -> list[dict]:
     status = deep_check_status()
     if not status["crewai_installed"]:
         raise DeepCheckUnavailable(
@@ -230,22 +336,25 @@ def _require_setup() -> str:
             ["Use Python 3.12 or 3.13 for Deep Check "
              "(CrewAI does not support Python 3.14 yet).",
              "pip install -r requirements-crewai.txt",
-             "Set GEMINI_API_KEY in the project .env file (beside "
-             "app.py) or in PowerShell, then restart SignalLens. "
-             "See CREWAI_GUIDE.md."])
-    if not status["gemini_key_set"]:
+             "Set GEMINI_API_KEY and/or GROQ_API_KEY in the project "
+             ".env file (beside app.py) or in PowerShell, then "
+             "restart SignalLens. See CREWAI_GUIDE.md."])
+    providers = _configured_providers()
+    if not providers:
         raise DeepCheckUnavailable(
-            "gemini_key_missing",
-            "Deep Check needs a Gemini API key. The normal check above "
-            "already works without one.",
-            ["Get a free key from Google AI Studio.",
-             "Add GEMINI_API_KEY with your key to the .env file "
-             "beside app.py in the fake-news-detector folder "
-             "(exact name .env, not .env.txt), or set it in "
-             "PowerShell. Never paste the key in chat or GitHub.",
+            "provider_key_missing",
+            "Deep Check needs a Gemini or Groq API key. The normal "
+            "check above already works without one.",
+            ["Get a Gemini key from Google AI Studio and/or a Groq "
+             "key from Groq Console.",
+             "Add GEMINI_API_KEY and/or GROQ_API_KEY with your real "
+             "key to the .env file beside app.py in the "
+             "fake-news-detector folder (exact name .env, not "
+             ".env.txt), or set it in PowerShell. Never paste a "
+             "key in chat or GitHub.",
              "Restart SignalLens and try Deep Check again. "
              "See CREWAI_GUIDE.md."])
-    return _api_key()
+    return providers
 
 
 # ----------------------------------------------------------------------
@@ -551,11 +660,19 @@ def _allowed_urls(context: dict) -> set[str]:
 
 # ----------------------------------------------------------------------
 # CrewAI crew.  Imported lazily so the app runs without the package.
-def _run_crew(context: dict, api_key: str) -> dict:
+def _run_crew(context: dict, api_key: str,
+              provider: dict | None = None) -> dict:
     os.environ.setdefault("CREWAI_DISABLE_TELEMETRY", "true")
     from crewai import Agent, Crew, LLM, Process, Task
 
-    llm = LLM(model=_model_name(), api_key=api_key, temperature=0.1)
+    provider = provider or {
+        "name": "gemini", "crew_model": _model_name(),
+        "base_url": None}
+    llm_kwargs = {"model": provider["crew_model"],
+                  "api_key": api_key, "temperature": 0.1}
+    if provider.get("base_url"):
+        llm_kwargs["base_url"] = provider["base_url"]
+    llm = LLM(**llm_kwargs)
     shared = (
         "You are part of SignalLens Deep Check. " + STRICT_EDITOR_RULES
         + " Use ONLY the JSON context given in your task; the "
@@ -971,16 +1088,100 @@ def build_final_answer(report: dict, context: dict) -> dict:
     }
 
 
+def _crew_worker(context: dict, provider: dict, queue) -> None:
+    """Child-process crew runner so a timeout can truly stop it.
+
+    The API key arrives through the child environment, never argv,
+    logs, or the queue.  Only the raw final-editor output or a safe
+    classified error returns to the parent.
+    """
+    api_key = os.environ.pop("SIGNALLENS_PROVIDER_API_KEY", "")
+    try:
+        outcome = _run_crew(context, api_key, provider)
+        queue.put({"ok": True, "outcome": outcome})
+    except Exception as exc:  # classified; raw error never returned
+        error = _classify_crew_error(exc, provider)
+        queue.put({"ok": False, "code": error.code,
+                   "message": error.message, "setup": error.setup})
+
+
+def _run_crew_subprocess(context: dict, provider: dict,
+                         timeout: float) -> dict:
+    """Run one provider crew in a child process with a hard timeout.
+
+    This keeps fallback genuinely sequential: a timed-out Gemini
+    crew is terminated before Groq starts, so two nine-agent crews
+    never spend quota in parallel.
+    """
+    ctx = multiprocessing.get_context("spawn")
+    queue = ctx.Queue()
+    os.environ["SIGNALLENS_PROVIDER_API_KEY"] = provider["api_key"]
+    process = ctx.Process(
+        target=_crew_worker,
+        args=(context, _public_provider(provider), queue),
+        name=f"signallens-{provider['name']}-crew", daemon=True)
+    try:
+        process.start()
+    finally:
+        os.environ.pop("SIGNALLENS_PROVIDER_API_KEY", None)
+    process.join(timeout)
+    if process.is_alive():
+        process.terminate()
+        process.join(5)
+        if process.is_alive():
+            process.kill()
+            process.join(5)
+        raise TimeoutError(
+            f"{provider['label']} did not respond within "
+            f"{timeout:.0f} seconds")
+    try:
+        message = queue.get(timeout=2)
+    except Exception:
+        raise RuntimeError(
+            f"{provider['label']} returned no Deep Check output") from None
+    finally:
+        queue.close()
+    if message.get("ok"):
+        return message.get("outcome") or {}
+    raise DeepCheckUnavailable(
+        message.get("code") or f"{provider['name']}_failed",
+        message.get("message") or "Deep Check could not finish.",
+        message.get("setup") or [])
+
+
+def _valid_provider_output(outcome) -> bool:
+    """Empty/invalid crew output is a provider failure, not a verdict."""
+    if not isinstance(outcome, dict):
+        return False
+    try:
+        report = _parse_report(outcome.get("raw"))
+    except Exception:
+        return False
+    return str(report.get("status") or "").strip().upper() in STATUSES
+
+
 def run_deep_check(headline: str, text: str, ml_result: dict,
                    evidence: dict | None, source: dict | None = None,
                    runner=None, claim_verification: dict | None = None,
                    transformer_result: dict | None = None,
-                   transformer_scorer=None) -> dict:
+                   transformer_scorer=None, provider_runner=None) -> dict:
     """Run Deep Check or raise DeepCheckUnavailable with a setup message.
 
-    ``runner`` is injectable for tests: runner(context, api_key) ->
-    {"raw": ...}.  Agent working notes are internal and are never
-    returned for display; the result carries one ``final_answer``.
+    Provider order is Gemini first, then Groq.  Fallback is
+    sequential only: the next provider starts after the previous
+    one fails, times out, or returns empty/invalid output.  The
+    user still sees one final answer, labelled with the provider
+    that completed it.  If the first provider partly consumed
+    quota before failing, the fallback reruns the nine-agent crew
+    on the second provider; that extra quota use is stated in the
+    result limitations and guide.
+
+    ``runner`` is the legacy injectable test runner:
+    runner(context, api_key) -> {"raw": ...}.  ``provider_runner``
+    is injectable for provider tests:
+    provider_runner(context, provider_dict) -> {"raw": ...}.
+    Agent working notes are internal and are never returned for
+    display; the result carries one ``final_answer``.
     """
     language_code = (ml_result.get("language") or {}).get("code")
     if language_code == "pa":
@@ -989,10 +1190,25 @@ def run_deep_check(headline: str, text: str, ml_result: dict,
             "Deep Check is not available for Punjabi yet, because "
             "SignalLens does not send Punjabi script text to outside "
             "services. The normal Punjabi check above still works.")
-    api_key = _require_setup() if runner is None else "test-key"
+    if runner is not None:
+        providers = [{
+            "name": "gemini", "label": "Gemini", "api_key": "test-key",
+            "model": _model_name(), "crew_model": _model_name(),
+            "base_url": None, "key_env": "GEMINI_API_KEY",
+            "model_env": "SIGNALLENS_GEMINI_MODEL"}]
+    elif provider_runner is not None:
+        providers = _configured_providers()
+        if not providers:
+            raise DeepCheckUnavailable(
+                "provider_key_missing",
+                "Deep Check needs a Gemini or Groq API key. The "
+                "normal check above already works without one.",
+                ["Add GEMINI_API_KEY and/or GROQ_API_KEY to the "
+                 "private .env file beside app.py, then restart "
+                 "SignalLens. Never paste a key in chat or GitHub."])
+    else:
+        providers = _require_setup()
     if transformer_result is None:
-        # Optional and graceful: unavailable transformer never blocks
-        # Deep Check; TF-IDF + evidence + claims still go to CrewAI.
         transformer_result = predict_transformer(
             headline, text, language_code=language_code,
             scorer=transformer_scorer)
@@ -1006,41 +1222,150 @@ def run_deep_check(headline: str, text: str, ml_result: dict,
             "Another Deep Check is already running. Wait for it to "
             "finish, then try again.")
     started = time.perf_counter()
-    timeout = float(os.environ.get("SIGNALLENS_DEEP_TIMEOUT", "90"))
-    timeout = min(max(timeout, 0.2), 180.0)
-    run = runner or _run_crew
-    pool = ThreadPoolExecutor(max_workers=1)
-    future = pool.submit(run, context, api_key)
     try:
-        outcome = future.result(timeout=timeout)
-    except FutureTimeout:
-        # The crew thread cannot be killed safely; let it finish in
-        # the background but keep the one-at-a-time lock until it
-        # really ends, so quota is never spent by two crews at once.
-        pool.shutdown(wait=False, cancel_futures=True)
-        future.add_done_callback(lambda _f: _run_lock.release())
-        raise DeepCheckUnavailable(
-            "timeout",
-            "Deep Check took too long. It may still be finishing in "
-            "the background, so wait a minute before trying again. "
-            "The normal result above still stands.")
-    except DeepCheckUnavailable:
-        pool.shutdown(wait=False)
-        _run_lock.release()
-        raise
-    except Exception as exc:
-        pool.shutdown(wait=False)
-        _run_lock.release()
-        raise _classify_crew_error(exc) from None
-    pool.shutdown(wait=False)
-    _run_lock.release()
+        overall_timeout = float(os.environ.get(
+            "SIGNALLENS_DEEP_TIMEOUT", "300"))
+    except ValueError:
+        overall_timeout = 300.0
+    overall_timeout = min(max(overall_timeout, 0.2), 600.0)
+    try:
+        provider_timeout = float(os.environ.get(
+            "SIGNALLENS_DEEP_PROVIDER_TIMEOUT", "150"))
+    except ValueError:
+        provider_timeout = 150.0
+    provider_timeout = min(max(provider_timeout, 0.05), 600.0)
+    deadline = time.monotonic() + overall_timeout
+
+    attempts: list[dict] = []
+    failures: list[DeepCheckUnavailable] = []
+    abandoned: list = []
+    outcome = None
+    completed_provider = None
+    lock_released = False
+
+    def release_lock() -> None:
+        nonlocal lock_released
+        if not lock_released:
+            lock_released = True
+            _run_lock.release()
+
+    try:
+        for index, provider in enumerate(providers):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                failures.append(DeepCheckUnavailable(
+                    f"{provider['name']}_timeout",
+                    f"{provider['label']} was not started because "
+                    "the overall Deep Check time limit was reached. "
+                    "The normal result above still stands."))
+                break
+            if index < len(providers) - 1:
+                # Reserve at least half the remaining time for the
+                # fallback provider.
+                budget = min(provider_timeout, remaining / 2)
+            else:
+                budget = remaining
+            attempt = {"provider": provider["name"],
+                       "label": provider["label"],
+                       "model": provider["model"],
+                       "status": "running"}
+            attempts.append(attempt)
+            try:
+                if provider_runner is not None:
+                    pool = ThreadPoolExecutor(max_workers=1)
+                    future = pool.submit(
+                        provider_runner, context,
+                        _public_provider(provider) | {
+                            "api_key": provider["api_key"]})
+                    try:
+                        candidate = future.result(timeout=budget)
+                    except FutureTimeout:
+                        # Test doubles cannot be killed; keep the
+                        # one-at-a-time lock until it really ends.
+                        abandoned.append(future)
+                        pool.shutdown(wait=False, cancel_futures=True)
+                        raise TimeoutError(
+                            f"{provider['label']} did not respond "
+                            f"within {budget:.0f} seconds") from None
+                    pool.shutdown(wait=False)
+                elif runner is not None:
+                    pool = ThreadPoolExecutor(max_workers=1)
+                    future = pool.submit(
+                        runner, context, provider["api_key"])
+                    try:
+                        candidate = future.result(timeout=budget)
+                    except FutureTimeout:
+                        abandoned.append(future)
+                        pool.shutdown(wait=False, cancel_futures=True)
+                        raise TimeoutError(
+                            f"{provider['label']} did not respond "
+                            f"within {budget:.0f} seconds") from None
+                    pool.shutdown(wait=False)
+                else:
+                    candidate = _run_crew_subprocess(
+                        context, provider, budget)
+                if not _valid_provider_output(candidate):
+                    raise DeepCheckUnavailable(
+                        f"{provider['name']}_invalid_output",
+                        f"{provider['label']} returned empty or "
+                        "invalid Deep Check output, so no agent "
+                        "verdict was produced from it. The normal "
+                        "result above still stands.")
+                outcome = candidate
+                completed_provider = provider
+                attempt["status"] = "completed"
+                break
+            except DeepCheckUnavailable as exc:
+                attempt["status"] = "failed"
+                attempt["code"] = exc.code
+                failures.append(exc)
+                if exc.code.endswith("_blocked"):
+                    # A safety block is not a provider outage; do
+                    # not route around it to another provider.
+                    break
+            except Exception as exc:
+                error = _classify_crew_error(exc, provider)
+                attempt["status"] = "failed"
+                attempt["code"] = error.code
+                failures.append(error)
+        if outcome is None or completed_provider is None:
+            if len(failures) == 1:
+                raise failures[0]
+            setup: list[str] = []
+            for failure in failures:
+                for step in failure.setup:
+                    if step not in setup:
+                        setup.append(step)
+            reasons = " ".join(
+                failure.message for failure in failures)
+            raise DeepCheckUnavailable(
+                "deep_check_providers_failed",
+                "Deep Check could not finish with the configured "
+                f"providers. {reasons}",
+                setup)
+    finally:
+        if abandoned:
+            remaining_threads = {"count": len(abandoned)}
+
+            def _done(_future) -> None:
+                remaining_threads["count"] -= 1
+                if remaining_threads["count"] <= 0:
+                    release_lock()
+            for future in abandoned:
+                future.add_done_callback(_done)
+        else:
+            release_lock()
 
     try:
         report = validate_report(_parse_report(outcome.get("raw")), context)
     except Exception:
         report = validate_report({}, context)
-    # One final answer only: per-agent working notes are never
-    # returned for display, whatever the runner produced.
+    if len(attempts) > 1:
+        report["limitations"].append(
+            f"{attempts[0]['label']} did not complete Deep Check, "
+            f"so {completed_provider['label']} reran the nine-agent "
+            "crew. The first provider may already have used some "
+            "quota before failing.")
     steps = [{"agent": role["name"], "job": role["job"],
               "summary": "Completed: " + role["job"]}
              for role in AGENT_ROLES]
@@ -1051,6 +1376,10 @@ def run_deep_check(headline: str, text: str, ml_result: dict,
                for m in context["retrieved_sources"]
                if m["url"] in report["citations"]]
     final_answer = build_final_answer(report, context)
+    final_answer["provider"] = completed_provider["name"]
+    final_answer["provider_label"] = completed_provider["label"]
+    final_answer["provider_model"] = completed_provider["model"]
+    final_answer["fallback_used"] = len(attempts) > 1
     return {
         "deep_check": True,
         "status": report["status"],
@@ -1061,7 +1390,11 @@ def run_deep_check(headline: str, text: str, ml_result: dict,
         "sources": sources,
         "agent_steps": steps,
         "limitations": report["limitations"],
-        "model": _model_name(),
+        "provider": completed_provider["name"],
+        "provider_label": completed_provider["label"],
+        "provider_attempts": attempts,
+        "fallback_used": len(attempts) > 1,
+        "model": completed_provider["model"],
         "processing_time_ms": round((time.perf_counter() - started) * 1000),
         "ml_verdict_separate": True,
         "model_scores": context["model_scores"],
@@ -1075,5 +1408,6 @@ def run_deep_check(headline: str, text: str, ml_result: dict,
         "together_flow": ("Official sources + trusted websites + "
                           "fact-checkers + TF-IDF/transformer pattern "
                           "scores + claims -> nine specialist CrewAI "
-                          "agents -> one final answer"),
+                          "agents (Gemini first, Groq fallback) -> "
+                          "one final answer"),
     }

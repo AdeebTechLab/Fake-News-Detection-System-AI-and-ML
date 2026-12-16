@@ -565,6 +565,17 @@ function renderDeepFinalAnswer(output, data) {
            screenSafe(answer.reason || data.explanation)),
   );
   card.appendChild(head);
+  const providerLabel = answer.provider_label || data.provider_label;
+  if (providerLabel) {
+    card.appendChild(deepEl(
+      "p", "deep-final-note",
+      `Completed by ${screenSafe(providerLabel)}` +
+      ((answer.provider_model || data.model)
+        ? ` (${screenSafe(answer.provider_model || data.model)})` : "") +
+      ((answer.fallback_used || data.fallback_used)
+        ? ". The first provider did not complete, so this provider reran the crew."
+        : ".")));
+  }
 
   const claims = answer.claims_table || [];
   if (claims.length) {
@@ -685,34 +696,76 @@ byId("deep-button").addEventListener("click", async (event) => {
     "p", "deep-waiting",
     "The nine agents are working together on official sources, " +
     "trusted websites, fact-checks, dates and contradictions. " +
-    "This usually takes under two minutes. One final answer will " +
+    "Gemini runs first; if it does not respond, Groq runs next. " +
+    "One final answer will " +
     "appear here — please keep this page open.");
   waiting.setAttribute("role", "status");
   output.appendChild(waiting);
+  const showDeepError = (data) => {
+    output.replaceChildren();
+    const box = deepEl("div", "deep-error-box");
+    box.appendChild(deepEl(
+      "p", "deep-error",
+      screenSafe(data.error) || "Deep Check could not run."));
+    if (data.transformer) {
+      box.appendChild(deepEl(
+        "p", "evidence-note",
+        data.transformer.available
+          ? "Transformer second opinion is ready locally, but CrewAI could not run."
+          : `Transformer second opinion: ${screenSafe(data.transformer.state || "unavailable")} — ${screenSafe(data.transformer.reason || "")}`));
+    }
+    (data.setup || []).forEach((step) => {
+      box.appendChild(deepEl("p", "evidence-note", screenSafe(step)));
+    });
+    output.appendChild(box);
+  };
   try {
     const response = await fetch("/api/deep-check", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...lastDeepPayload, analysis_id: lastAnalysisId }),
+      body: JSON.stringify({
+        ...lastDeepPayload, analysis_id: lastAnalysisId, async: true,
+      }),
     });
-    const data = await response.json().catch(() => ({}));
+    let data = await response.json().catch(() => ({}));
+    if (response.status === 202 && data.job_id) {
+      const startedAt = Date.now();
+      const deadline = startedAt + 6 * 60 * 1000;
+      while (Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(
+          resolve, data.poll_after_ms || 3000));
+        const statusResponse = await fetch(
+          data.status_url || `/api/deep-check/${data.job_id}`);
+        const job = await statusResponse.json().catch(() => ({}));
+        if (!statusResponse.ok) {
+          showDeepError(job);
+          return;
+        }
+        if (job.status === "completed") {
+          output.replaceChildren();
+          renderDeepFinalAnswer(output, job.result || {});
+          return;
+        }
+        if (job.status === "failed") {
+          showDeepError(job.error || {});
+          return;
+        }
+        const seconds = Math.round((Date.now() - startedAt) / 1000);
+        waiting.textContent =
+          `The nine agents are working together (${job.status}, ` +
+          `${seconds} seconds so far). One final answer will ` +
+          "appear here — please keep this page open.";
+        data = job;
+      }
+      showDeepError({
+        error: "Deep Check is taking longer than six minutes. " +
+          "Wait a little, then run it once more.",
+      });
+      return;
+    }
     output.replaceChildren();
     if (!response.ok) {
-      const box = deepEl("div", "deep-error-box");
-      box.appendChild(deepEl(
-        "p", "deep-error",
-        screenSafe(data.error) || "Deep Check could not run."));
-      if (data.transformer) {
-        box.appendChild(deepEl(
-          "p", "evidence-note",
-          data.transformer.available
-            ? "Transformer second opinion is ready locally, but CrewAI could not run."
-            : `Transformer second opinion: ${screenSafe(data.transformer.state || "unavailable")} — ${screenSafe(data.transformer.reason || "")}`));
-      }
-      (data.setup || []).forEach((step) => {
-        box.appendChild(deepEl("p", "evidence-note", screenSafe(step)));
-      });
-      output.appendChild(box);
+      showDeepError(data);
       return;
     }
     renderDeepFinalAnswer(output, data);
@@ -810,7 +863,9 @@ async function loadStorageStatus() {
     const response = await fetch("/api/health");
     const data = await response.json().catch(() => ({}));
     const storage = data.storage || {};
-    if (storage.connected) {
+    if (storage.connected && storage.history_readable === false) {
+      note.textContent = "Saved checks are on, and saved history is private on this server.";
+    } else if (storage.connected) {
       note.textContent = "Saved checks are on: result metadata and evidence links are stored in MongoDB.";
       loadServerHistory();
     } else if (storage.configured) {
@@ -829,6 +884,10 @@ async function loadServerHistory() {
   try {
     const response = await fetch("/api/history?page=1&page_size=6");
     const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      setHidden(section, true);
+      return;
+    }
     const items = data.items || [];
     setHidden(section, items.length === 0);
     list.replaceChildren();

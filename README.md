@@ -31,7 +31,7 @@ Built with **Python, Flask, scikit-learn, NLTK, Pandas and TF-IDF**.
 | Held-out accuracy | **96.2%** on 157 unseen current real articles; **98.1%** on 266 newest verified-false claims; 91.6% on the legacy test split |
 | Frontend / backend | Flask + HTML/CSS/JavaScript (no build step) |
 | Live evidence | Official government/institution websites first, then trusted outlets on different websites + fact-checkers (Google/Bing News RSS, no API key); copied reports deduplicated and counted once; reported separately from the ML verdict |
-| CrewAI Deep Check (optional) | Nine specialist agents (extraction, dataset & model, claims, official sources, trusted websites, fact-checks, dates, contradictions, final editor) work together and produce **one final answer**; needs CrewAI + Gemini key, normal check needs neither |
+| CrewAI Deep Check (optional) | Nine specialist agents (extraction, dataset & model, claims, official sources, trusted websites, fact-checks, dates, contradictions, final editor) work together and produce **one final answer**; needs CrewAI + Gemini and/or Groq key (Gemini first, Groq fallback), normal check needs neither |
 | MongoDB history (optional) | Saved analyses/predictions/evidence/feedback via PyMongo; app runs without it, full text not stored by default |
 | Phase 1 English/Urdu | Publisher/publication-date extraction, old-news-as-breaking warning, short headline/social handling, misleading-headline signals, English/Urdu real-world test record (`PHASE1_GUIDE.md`) |
 | Phase 2 stabilisation | Per-IP Fast Check rate limits (429 + Retry-After), strict CSP/security headers, structured content-free logging, strict input typing, calibration measurement (Brier/ECE) and a frozen future-news test scaffold (`PHASE2_GUIDE.md`) |
@@ -250,15 +250,24 @@ coefficients — which is how the UI's word signals are produced.
 
 Requirements: Python 3.11+ (developed and tested on Python 3.12).
 
-### Windows (PowerShell)
+### Windows (PowerShell, recommended after `git pull`)
 
 ```powershell
-cd fake-news-detector
-python -m venv .venv
-.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-python app.py
+cd F:\Adeeb_lab_Technology\fake-news-detector
+git pull
+.\run_local.ps1
 ```
+
+`run_local.ps1` is local-only. It uses Python 3.12 in
+`.venv-crew` for CrewAI, creates `.env` from `.env.example` only
+when `.env` is missing, never overwrites `.env`, `.venv-crew`, or
+`signallens-transformer-output`, installs normal + CrewAI packages
+only when imports are missing, chooses a free local port, and
+prints the page and `/api/health` URLs. It never installs heavy
+transformer/torch packages. If PowerShell blocks scripts, run
+`powershell -ExecutionPolicy Bypass -File .\run_local.ps1` once.
+Replace placeholder values privately in `.env` with a real Gemini
+and/or Groq key and MongoDB URI; Fast Check works without them.
 
 ### macOS / Linux
 
@@ -336,11 +345,12 @@ Response (abridged):
 | `/` | GET | Web interface |
 | `/api/predict` | POST | Classify `{"headline", "text"}` + live `evidence` (send `"evidence": false` to skip the search) |
 | `/api/predict-url` | POST | Extract + classify `{"url"}` (YouTube / X / news article) + live `evidence` |
-| `/api/deep-check` | POST | Optional CrewAI Deep Check for `{"headline", "text"}` or `{"url"}`; returns one `final_answer` (verdict, reason, claim table, grouped official/fact-check/trusted sources, pattern scores); agents cite only retrieved links |
+| `/api/deep-check` | POST | Optional CrewAI Deep Check for `{"headline", "text"}` or `{"url"}`; synchronous by default, or send `"async": true` for a background job (`202` + `job_id`). Gemini runs first, Groq is the sequential fallback; returns one `final_answer` labelled with the completing provider; agents cite only retrieved links |
+| `/api/deep-check/<job_id>` | GET | Poll a background Deep Check job: queued/running/completed/failed, then the one final answer. Jobs expire after `SIGNALLENS_DEEP_JOB_TTL_SECONDS` (default 900) |
 | `/api/health` | GET | Service/model/storage status for deployment checks |
 | `/api/model` | GET | Full model card (dataset, metrics, comparison) |
-| `/api/history` | GET | Paginated saved analyses (MongoDB; empty when off) |
-| `/api/analysis/<id>` | GET | One saved analysis + prediction/evidence/feedback |
+| `/api/history` | GET | Paginated saved analyses (MongoDB; empty when off; private by default in production) |
+| `/api/analysis/<id>` | GET | One saved analysis + prediction/evidence/feedback (same history-privacy guard) |
 | `/api/analysis/<id>/feedback` | POST | Save `{"corrected_status": "REAL"}` correction |
 | `/api/languages` | GET | Supported languages (English, Urdu, Punjabi) |
 | `/api/model-performance` | GET | Held-out metrics per language + calibration summary |
@@ -367,6 +377,7 @@ fake-news-detector/
 │   ├── source_trust.py           # Known-outlet context for link checks
 │   ├── evidence.py               # Live trusted-outlet/fact-check search
 │   ├── deep_check.py             # Optional CrewAI Deep Check agents
+│   ├── deep_jobs.py              # Background Deep Check job store
 │   ├── database.py               # Optional MongoDB persistence layer
 │   ├── content_signals.py        # Phase 1 date/headline/input signals
 │   ├── evaluate_real_world.py    # English/Urdu test-record runner
@@ -425,7 +436,7 @@ frozen future-news validation), and Phase 4 (English/Urdu claim
 extraction, per-claim statuses with mocked evidence, syndication
 grouping, fact-check verdict wording, old-news out-of-context,
 API opt-out, MongoDB claim records, CrewAI claim reuse).
-**97 passed.**
+**161 passed.**
 
 ## 10. Deployment
 
@@ -576,10 +587,18 @@ alone cannot make SUPPORTED), "100% certain" claims are scrubbed,
 missing evidence stays UNVERIFIED, and the agent verdict stays
 separate from the ML probability. It needs
 `pip install -r requirements-crewai.txt` (Python 3.10-3.13 only)
-and `GEMINI_API_KEY` in the project `.env` file (beside `app.py`,
-exact name `.env`, loaded automatically at startup; see
-`.env.example`) or in the environment. Without either, the app
-runs normally and Deep Check returns setup steps. Punjabi Deep
+and `GEMINI_API_KEY` and/or `GROQ_API_KEY` in the project `.env`
+file (beside `app.py`, exact name `.env`, loaded automatically at
+startup; see `.env.example`) or in the environment. Gemini runs
+first; on no response/timeout, quota, network/server error,
+invalid/unavailable model, or empty/invalid crew output, Groq
+reruns the crew sequentially (never in parallel) and the one final
+answer names the completing provider. Either provider can run
+alone. The browser starts a background job and polls honest
+queued/running/completed/failed status, so a long nine-agent run
+does not die at a normal request timeout. Without CrewAI or both
+keys, the app runs normally and Deep Check returns setup steps.
+Punjabi Deep
 Check is disabled so Punjabi script text is never sent outside.
 Full guide: `CREWAI_GUIDE.md`.
 
@@ -595,7 +614,14 @@ and responses carry `"analysis_id": null`. Full submitted text is
 **not** stored by default (hash + short headline only;
 `SIGNALLENS_STORE_FULL_TEXT=1` opts in), saved analyses expire after
 90 days by TTL (`SIGNALLENS_RETENTION_DAYS`), and removed-script text
-is stripped before storage. The connection string is a secret: env
+is stripped before storage. Saved-history reads stay easy locally
+but are private by default in production
+(`SIGNALLENS_ENV=production`): set a long private
+`SIGNALLENS_ADMIN_TOKEN` and send it as the
+`X-SignalLens-Admin-Token` header, or explicitly set
+`SIGNALLENS_PUBLIC_HISTORY=1` only if everyone may read saved
+headlines. Feedback submission still works when reads are private.
+The connection string is a secret: env
 only, never in code, chat, GitHub, or the ZIP. Full student guide:
 `MONGODB_GUIDE.md`.
 

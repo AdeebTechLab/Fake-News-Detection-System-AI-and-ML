@@ -59,7 +59,7 @@ def build_overall(result: dict, evidence: dict | None) -> dict:
         return {"status": "supported",
                 "headline": "Evidence supports this claim",
                 "detail": detail, "evidence_state": state}
-    if state == "supported":
+    if state in {"supported", "one_trusted"}:
         return {"status": "partly_supported",
                 "headline": "Found on one source — partly supported",
                 "detail": ("One matching official/trusted report was "

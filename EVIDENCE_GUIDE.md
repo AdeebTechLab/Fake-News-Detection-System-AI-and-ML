@@ -13,15 +13,20 @@ news.** Together, the two answers are much stronger than one alone.
 ## What the evidence check does
 
 - Takes the important names, places and numbers from your story.
-- Searches **Google News** (Bing News if Google does not answer).
+- Searches **Google News with Pakistan locale** (Bing News with
+  Pakistan locale if Google does not answer). Pakistani claims add
+  a Pakistan query term; Urdu checks use Urdu/Pakistan locale.
   No API key, no account, nothing to install.
 - Looks **first on official government/institution websites**
   (for example Press Information Department, State Bank of Pakistan,
   Election Commission, Pakistan Meteorological Department, NDMA,
   HEC, and other `.gov.pk` websites) when they are relevant.
 - Looks on trusted outlets on different websites: Dawn, Geo News,
-  ARY News, Express Tribune, Business Recorder, BBC, Reuters,
-  Associated Press, Al Jazeera, etc.
+  ARY News, Express Tribune, Business Recorder, The News, Daily
+  Times, The Nation, Samaa, Pakistan Today, Hum News, Aaj News,
+  Dunya News, Daily Dunya, Express News, Daily Jang, Nawa-i-Waqt,
+  BOL News, Dawn News, Pakistan Observer, Daily Pakistan, BBC,
+  Reuters, Associated Press, Al Jazeera, etc.
 - Looks on fact-checkers: Soch Fact Check, AFP Fact Check,
   Geo Fact Check, Reuters Fact Check, AP Fact Check.
 - The same report copied on several websites is shown once and
@@ -44,6 +49,25 @@ news.** Together, the two answers are much stronger than one alone.
 | No matching report found | Unverified. It may be new, local, or worded differently. Not proof of fake — but do not share yet. |
 | Evidence search unavailable | Internet search did not answer. The writing-style result still stands. Check a trusted outlet yourself. |
 | Evidence not searched for Punjabi | Punjabi text gets the writing-style result only. |
+
+## Pakistani news — honest reading
+
+SignalLens is tuned for Pakistani stories with official `.gov.pk`
+and institution sources first, Pakistani fact-checkers, reputable
+Pakistani English/Urdu outlets, Pakistan-locale search, and
+name/number/date relevance (for example `100,000` and `100000`
+count as the same number). Supported evidence leads the Overall
+headline even when the writing-style score leans the other way;
+a debunk leads with a fact-check warning; no matching report is
+UNVERIFIED, never fake. Short/social/transcript inputs stay
+Uncertain for the style verdict.
+
+Measured held-out scores are English current-real **96.2%**,
+verified-false claims **98.1%**, balanced **97.2%**, and Urdu
+held-out **86.3%**. Those are test-set results, not a promise for
+every new Pakistani story. Very new, local, or differently worded
+news can still be missed until sources publish and search indexes
+them.
 
 ## Honest limits
 

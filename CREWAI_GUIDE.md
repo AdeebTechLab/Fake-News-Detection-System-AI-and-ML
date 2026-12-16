@@ -35,7 +35,9 @@ this order: **official government/institution websites first**
 Pakistan, Election Commission, NDMA, HEC and other `.gov.pk`
 websites), then **fact-checkers** (Soch, AFP, Geo, Reuters, AP),
 then **trusted news outlets on different websites** (Dawn, Geo,
-ARY, Express Tribune, BBC, Reuters, AP, Al Jazeera, ...). The same
+ARY, Express Tribune, Pakistan Today, Hum News, Aaj News, Dunya,
+Express News, Daily Jang, BOL News, BBC, Reuters, AP, Al Jazeera,
+...). The same
 report copied across websites is deduplicated and counted once,
 with the official version kept.
 
@@ -93,10 +95,21 @@ Python 3.14 yet. If your PC Python is 3.14, install Python 3.12 or
 3.13 from python.org and make a separate environment for Deep Check.
 Normal SignalLens still runs on 3.14.
 
-## Step 1 — Get a Gemini key
+## Step 1 — Get a Gemini key and/or a Groq key
 
-1. Open Google AI Studio and create an API key.
-2. Keep the key private. **Never paste it in chat, GitHub, or a
+Deep Check provider order is **Gemini first, Groq fallback**. If
+Gemini does not respond, times out, hits quota, returns a
+network/server error, uses an invalid/unavailable model, or
+returns empty/invalid crew output, Groq reruns the nine-agent crew
+next. They never run in parallel, and you still see one final
+answer naming the provider that completed it. Either key can be
+used alone: Gemini missing means Groq runs directly; Groq missing
+means Gemini only; both missing means Deep Check shows setup steps
+and Fast Check still works.
+
+1. Open Google AI Studio and create a Gemini API key, and/or open
+   Groq Console and create a Groq API key.
+2. Keep keys private. **Never paste them in chat, GitHub, or a
    screenshot.** If a key is ever shared, delete it and make a new one.
 
 ## Step 2 — Install (Python 3.12/3.13 environment)
@@ -119,8 +132,9 @@ exactly `.env`, beside `app.py`:
 F:\Adeeb_lab_Technology\fake-news-detector\.env
 ```
 
-Open `.env` in Notepad/VS Code and make the Gemini line your real
-key (one `KEY=value` per line, no quotes needed):
+Open `.env` in Notepad/VS Code and replace the placeholder values
+with your real keys (one `KEY=value` per line, no quotes needed).
+Leave a provider placeholder unchanged if you do not use it:
 
 ```text
 GEMINI_API_KEY=your-real-key-here
@@ -132,12 +146,16 @@ to check. `.env` is git-ignored; never share, screenshot, commit or
 ZIP it. SignalLens loads it automatically at startup, so restart
 SignalLens after editing it:
 
+After `git pull`, the one-command local start is:
+
 ```powershell
 cd F:\Adeeb_lab_Technology\fake-news-detector
-.venv-crew\Scripts\Activate.ps1
-$env:PORT = "5019"
-python app.py
+.\run_local.ps1
 ```
+
+It prints a fresh local page URL and health URL, uses
+`.venv-crew`, and never overwrites `.env` or the transformer
+folder.
 
 **Option B — PowerShell only (gone when the window closes).**
 
@@ -177,28 +195,39 @@ If both are set, the PowerShell value wins for that run.
    grouped official/fact-check/trusted sources and pattern
    scores. Open the source links yourself before sharing any news.
 
-Health check: open `http://127.0.0.1:5019/api/health` — under
-`deep_check` you should see `"available": true`. The key itself is
-never shown.
+Health check: open the health URL printed by `run_local.ps1` —
+under `deep_check` you should see `"available": true`,
+`gemini_key_set`, `groq_key_set`, and provider order
+`["gemini", "groq"]`. Keys themselves are never shown.
 
 ## Limits — read honestly
 
 - **Quota/cost:** every Deep Check is nine LLM agent turns. Free
-  Gemini quota can finish; paid use costs money. SignalLens caps
-  Deep Check at 3 runs per 10 minutes per visitor and one at a time.
-- **Speed:** much slower than the normal check. Use it only for
-  important or doubtful news.
+  Gemini/Groq quota can finish; paid use costs money. If Gemini
+  partly uses quota and then fails, Groq reruns all nine agents, so
+  fallback can use quota on both providers. SignalLens caps Deep
+  Check at 3 runs per 10 minutes per visitor and one at a time.
+- **Speed/timeout:** much slower than the normal check. The browser
+  starts a background job and polls honest status; overall limit
+  is `SIGNALLENS_DEEP_TIMEOUT` (default 300 seconds), with the
+  first provider capped by `SIGNALLENS_DEEP_PROVIDER_TIMEOUT`
+  (default 150 seconds) so fallback time remains. A timed-out
+  provider crew is stopped before the next provider starts.
+  Use Deep Check only for important or doubtful news.
 - **Accuracy:** agents review retrieved evidence; they do not know
   facts by themselves and can still be wrong. No 100% promise.
 - **Languages:** English and Urdu. Punjabi Deep Check is off,
   because SignalLens does not send Punjabi script text to outside
   services. Normal Punjabi checking still works.
 - **Privacy:** the headline/text excerpt and retrieved source
-  titles/snippets are sent to Gemini for Deep Check only. Do not
-  Deep-Check private documents.
-- **Model:** default `gemini/gemini-3.5-flash-lite`. Override with
-  `$env:SIGNALLENS_GEMINI_MODEL = "gemini/<model-name>"` if Google
-  renames models.
+  titles/snippets are sent to Gemini, and to Groq only if fallback
+  runs, for Deep Check only. Do not Deep-Check private documents.
+- **Models:** Gemini default `gemini/gemini-3.5-flash-lite`
+  (`SIGNALLENS_GEMINI_MODEL`). Groq default model ID
+  `openai/gpt-oss-120b` (`SIGNALLENS_GROQ_MODEL`), reached through
+  Groq's OpenAI-compatible endpoint
+  `https://api.groq.com/openai/v1`. Override either variable if a
+  provider renames or retires a model, then restart.
 
 ## If Deep Check says setup is missing
 
@@ -210,20 +239,21 @@ tells you the exact step. The normal result above it still stands.
 - **"CrewAI is not installed yet"** — you started SignalLens from
   `(.venv)` (Python 3.14) or an old server is still answering the
   port. Activate `.venv-crew` and use a fresh port.
-- **"Deep Check needs a Gemini API key"** — no real key in the
+- **"Deep Check needs a Gemini or Groq API key"** — no real key in the
   project `.env` (beside `app.py`, exact name `.env` not
   `.env.txt`) or in this PowerShell window, the placeholder words
   were left in, or SignalLens was not restarted after editing.
-- **"Gemini rejected the API key"** — key wrong, deleted or
-  restricted. Make a fresh key in Google AI Studio and set it again
-  in the same window, then restart.
-- **"Gemini quota/rate limit reached"** — free quota finished (six
-  agent turns per Deep Check). Wait, then try once.
-- **"Gemini model ... is not available"** — model renamed/retired.
-  Remove `SIGNALLENS_GEMINI_MODEL` or set a current model name,
-  then restart.
-- **"could not reach Gemini"** — network/timeout. Check internet.
-- **"took too long"** — agents may still be finishing in the
-  background; wait a minute so two crews never spend quota at once.
+- **"Gemini/Groq rejected the API key"** — key wrong, deleted or
+  restricted. Make a fresh key in that provider console and set it
+  again in `.env`, then restart. If the other provider is set, it
+  is tried next automatically.
+- **"Gemini/Groq quota/rate limit reached"** — free quota finished
+  (nine agent turns per Deep Check). Wait, then try once.
+- **"Gemini/Groq model ... is not available"** — model
+  renamed/retired. Remove the matching model variable or set a
+  current model name, then restart.
+- **"could not reach Gemini/Groq"** — network/timeout. Check internet.
+- **Both providers failed** — the message gives both reasons
+  plainly. Fix the key/model/quota problem shown, then try once.
 
 In every case the normal Check News result above still stands.

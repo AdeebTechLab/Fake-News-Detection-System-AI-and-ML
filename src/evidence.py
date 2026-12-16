@@ -42,26 +42,12 @@ import xml.etree.ElementTree as ET
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
+from src.source_trust import TRUSTED_OUTLETS
+
 # ----------------------------------------------------------------------
 # Source lists.  Matched on result domain when known, else on the
 # source name the index reports.  Small hand-kept lists, like
-# source_trust.KNOWN_OUTLETS — absence means unknown, not fake.
-TRUSTED_OUTLETS = {
-    "dawn.com": "Dawn",
-    "geo.tv": "Geo News",
-    "arynews.tv": "ARY News",
-    "tribune.com.pk": "Express Tribune",
-    "brecorder.com": "Business Recorder",
-    "thenews.com.pk": "The News International",
-    "dailytimes.com.pk": "Daily Times",
-    "nation.com.pk": "The Nation",
-    "samaa.tv": "Samaa TV",
-    "bbc.com": "BBC News",
-    "bbc.co.uk": "BBC News",
-    "reuters.com": "Reuters",
-    "apnews.com": "Associated Press",
-    "aljazeera.com": "Al Jazeera",
-}
+# src.source_trust — absence means unknown, not fake.
 
 FACT_CHECKERS = {
     "sochfactcheck.com": "Soch Fact Check",
@@ -98,6 +84,24 @@ OFFICIAL_SOURCES = {
     "app.com.pk": "Associated Press of Pakistan",
     "radio.gov.pk": "Radio Pakistan",
     "ptv.com.pk": "Pakistan Television",
+    "pakistan.gov.pk": "Government of Pakistan",
+    "punjab.gov.pk": "Government of Punjab",
+    "bikes.punjab.gov.pk": "CM Punjab E-Bike Scheme",
+    "pitb.gov.pk": "Punjab Information Technology Board",
+    "sindh.gov.pk": "Government of Sindh",
+    "kp.gov.pk": "Government of Khyber Pakhtunkhwa",
+    "balochistan.gov.pk": "Government of Balochistan",
+    "ajk.gov.pk": "Government of Azad Jammu and Kashmir",
+    "gb.gov.pk": "Government of Gilgit-Baltistan",
+    "na.gov.pk": "National Assembly of Pakistan",
+    "senate.gov.pk": "Senate of Pakistan",
+    "supremecourt.gov.pk": "Supreme Court of Pakistan",
+    "ispr.gov.pk": "Inter Services Public Relations",
+    "pta.gov.pk": "Pakistan Telecommunication Authority",
+    "pemra.gov.pk": "Pakistan Electronic Media Regulatory Authority",
+    "ogra.org.pk": "Oil and Gas Regulatory Authority",
+    "nepra.org.pk": "National Electric Power Regulatory Authority",
+    "secp.gov.pk": "Securities and Exchange Commission of Pakistan",
     "who.int": "World Health Organization",
     "un.org": "United Nations",
     "worldbank.org": "World Bank",
@@ -124,6 +128,7 @@ _FACTCHECK_SITES = ["sochfactcheck.com", "factcheck.afp.com", "geo.tv",
 # covers Pakistan government hosts generally; named institutions
 # outside .gov.pk are listed individually.
 _OFFICIAL_SITES = ["gov.pk", "sbp.org.pk", "app.com.pk", "ptv.com.pk",
+                   "ogra.org.pk", "nepra.org.pk", "secp.gov.pk",
                    "who.int", "un.org", "worldbank.org", "imf.org",
                    "nasa.gov"]
 
@@ -138,6 +143,14 @@ _SOURCE_NAME_ALIASES = {
     "the news international": "The News International",
     "daily times": "Daily Times", "the nation": "The Nation",
     "samaa tv": "Samaa TV", "samaa": "Samaa TV",
+    "pakistan today": "Pakistan Today", "hum news": "Hum News",
+    "aaj news": "Aaj News", "dunya news": "Dunya News",
+    "daily dunya": "Daily Dunya", "express news": "Express News",
+    "daily jang": "Daily Jang", "jang": "Daily Jang",
+    "nawa-i-waqt": "Nawa-i-Waqt", "nawaiwaqt": "Nawa-i-Waqt",
+    "bol news": "BOL News", "dawn news": "Dawn News",
+    "pakistan observer": "Pakistan Observer",
+    "daily pakistan": "Daily Pakistan",
     "bbc news": "BBC News", "bbc": "BBC News",
     "reuters": "Reuters", "associated press": "Associated Press",
     "ap news": "Associated Press", "al jazeera": "Al Jazeera",
@@ -176,6 +189,23 @@ _REMOVED_SCRIPT_RE = re.compile("[\u0900-\u097f\ua8e0-\ua8ff\u0a00-\u0a7f]+")
 _WORD_RE = re.compile(r"[^\W\d_][\w'-]*|\d[\d,.]*%?", re.UNICODE)
 _ENTITY_RE = re.compile(r"\b(?:[A-Z][a-z]+(?:\s+(?:of|the|and)\s+|\s+)){1,3}[A-Z][a-z]+\b|\b[A-Z][a-z]{2,}\b")
 _NUMBER_RE = re.compile(r"\b\d{1,3}(?:,\d{3})+(?:\.\d+)?%?|\b\d+(?:\.\d+)?%?")
+_DATE_RE = re.compile(
+    r"\b(?:\d{1,2}\s+)?(?:January|February|March|April|May|June|July|"
+    r"August|September|October|November|December)\s+\d{4}\b|"
+    r"\b\d{4}-\d{2}-\d{2}\b", re.IGNORECASE)
+_PAKISTANI_ENTITIES = (
+    "Maryam Nawaz", "Shehbaz Sharif", "Nawaz Sharif", "Imran Khan",
+    "Bilawal Bhutto", "Asif Ali Zardari", "CM Punjab", "Punjab",
+    "Sindh", "Khyber Pakhtunkhwa", "Balochistan", "Gilgit-Baltistan",
+    "Azad Kashmir", "Islamabad", "Karachi", "Lahore", "Rawalpindi",
+    "Peshawar", "Quetta", "Multan", "Faisalabad", "State Bank",
+    "Election Commission", "Supreme Court", "National Assembly",
+    "Pakistan Army", "E-Bike Scheme", "Benazir Income Support",
+)
+_PAKISTAN_CONTEXT_RE = re.compile(
+    r"\b(pakistan|pakistani|punjab|sindh|balochistan|khyber|"
+    r"islamabad|karachi|lahore|rawalpindi|peshawar|quetta|multan|"
+    r"faisalabad|gov\.pk|pkr|rs\.?\s*\d)", re.IGNORECASE)
 
 MAX_QUERY_TERMS = 10
 MAX_QUERY_CHARS = 180
@@ -219,15 +249,30 @@ def extract_claim(headline: str, body: str) -> dict:
     # sentence starts, weekdays, or headline title-case, and would let
     # generic stories match on "Tuesday".
     entities: list[str] = []
+    # Known Pakistani people/places/institutions first: they pin a
+    # local story down better than generic capitalised phrases such
+    # as "Bike Scheme Phase".
+    for name in _PAKISTANI_ENTITIES:
+        if re.search(r"\b" + re.escape(name) + r"\b", source,
+                     re.IGNORECASE) and name not in entities:
+            entities.append(name)
     for match in _ENTITY_RE.findall(source):
         name = " ".join(match.split()).strip()
         if " " in name and name.lower() not in _STOPWORDS:
-            if name not in entities:
+            if name not in entities and not any(
+                    name.lower() in known.lower()
+                    or known.lower() in name.lower()
+                    for known in entities):
                 entities.append(name)
     numbers = []
     for num in _NUMBER_RE.findall(source):
         if num not in numbers and len(num) >= 2:
             numbers.append(num)
+    dates = []
+    for date in _DATE_RE.findall(source):
+        clean_date = " ".join(date.split())
+        if clean_date not in dates:
+            dates.append(clean_date)
 
     words = [w.lower() for w in _WORD_RE.findall(source)]
     content = [w for w in words if len(w) > 2 and w not in _STOPWORDS
@@ -235,14 +280,17 @@ def extract_claim(headline: str, body: str) -> dict:
     frequent = [w for w, _ in Counter(content).most_common(24)]
 
     terms: list[str] = []
-    for term in entities[:4] + numbers[:2] + frequent:
+    for term in entities[:4] + numbers[:2] + dates[:1] + frequent:
         low = term.lower()
         if low not in [t.lower() for t in terms]:
             terms.append(term)
         if len(terms) >= MAX_QUERY_TERMS:
             break
     return {"claim": claim[:240], "terms": terms,
-            "entities": entities[:4], "numbers": numbers[:2]}
+            "entities": entities[:4], "numbers": numbers[:2],
+            "dates": dates[:2],
+            "pakistan_context": bool(
+                _PAKISTAN_CONTEXT_RE.search(source))}
 
 
 def _query_terms_text(terms: list[str]) -> str:
@@ -258,15 +306,18 @@ def _fetch_rss(url: str) -> bytes:
         return response.read(MAX_RESPONSE_BYTES + 1)[:MAX_RESPONSE_BYTES]
 
 
-def _google_url(query: str) -> str:
+def _google_url(query: str, language_code: str = "en") -> str:
+    locale = "ur" if language_code == "ur" else "en"
     return ("https://news.google.com/rss/search?q="
             + urllib.parse.quote(query)
-            + "&hl=en-PK&gl=PK&ceid=PK:en")
+            + f"&hl={locale}-PK&gl=PK&ceid=PK:{locale}")
 
 
-def _bing_url(query: str) -> str:
+def _bing_url(query: str, language_code: str = "en") -> str:
+    locale = "ur" if language_code == "ur" else "en"
     return ("https://www.bing.com/news/search?q="
-            + urllib.parse.quote(query) + "&format=rss")
+            + urllib.parse.quote(query)
+            + f"&format=rss&cc=PK&setlang={locale}")
 
 
 def _strip_html(value: str) -> str:
@@ -316,12 +367,13 @@ def parse_rss(data: bytes) -> list[dict]:
     return results
 
 
-def _search(query: str, fetcher=_fetch_rss) -> tuple[list[dict], str | None]:
+def _search(query: str, fetcher=_fetch_rss,
+            language_code: str = "en") -> tuple[list[dict], str | None]:
     """Google News RSS first, Bing News RSS as fallback."""
     errors = []
     for name, build in (("Google News", _google_url), ("Bing News", _bing_url)):
         try:
-            items = parse_rss(fetcher(build(query)))
+            items = parse_rss(fetcher(build(query, language_code)))
             if items:
                 return items, name
             errors.append(f"{name}: no results")
@@ -340,10 +392,12 @@ _FACTCHECK_SIGNAL_RE = re.compile(
 
 def _canonical_source(item: dict) -> str | None:
     host = (urllib.parse.urlparse(item["url"]).hostname or "").lower()
-    for domain, name in TRUSTED_OUTLETS.items():
+    for domain, name in sorted(TRUSTED_OUTLETS.items(),
+                               key=lambda item: -len(item[0])):
         if host == domain or host.endswith("." + domain):
             return name
-    for domain, name in FACT_CHECKERS.items():
+    for domain, name in sorted(FACT_CHECKERS.items(),
+                               key=lambda item: -len(item[0])):
         if host == domain or host.endswith("." + domain):
             return name
     return _SOURCE_NAME_ALIASES.get(item["source"].strip().lower())
@@ -372,6 +426,29 @@ def _factcheck_name(item: dict, canonical: str | None) -> str | None:
             "Associated Press": "AP Fact Check"}.get(canonical or "")
 
 
+def _term_in_text(term: str, haystack: str) -> bool:
+    term = term.lower()
+    if term in haystack:
+        return True
+    # Numbers are written both ways in Pakistani reporting:
+    # 100,000 in a claim and 100000 in a headline are the same fact.
+    compact_term = term.replace(",", "")
+    compact_haystack = haystack.replace(",", "")
+    if compact_term != term and compact_term in compact_haystack:
+        return True
+    # Headlines often shorten a long name ("Chief Minister Maryam
+    # Nawaz" -> "Maryam Nawaz").  Count a multi-word term when most
+    # of its meaningful words are present, never on one generic word.
+    tokens = [t for t in re.findall(r"[a-z0-9]+", term)
+              if len(t) > 2]
+    if len(tokens) >= 3:
+        present = sum(1 for token in tokens
+                      if re.search(r"\b" + re.escape(token) + r"\b",
+                                   haystack))
+        return present >= 2 and present / len(tokens) >= 0.6
+    return False
+
+
 def _relevance(item: dict, claim_info: dict) -> float:
     """0..1 overlap between claim terms and the result title/snippet."""
     haystack = f"{item['title']} {item['snippet']}".lower()
@@ -379,9 +456,11 @@ def _relevance(item: dict, claim_info: dict) -> float:
     if not terms:
         return 0.0
     matched = 0.0
+    strong = (claim_info["entities"] + claim_info["numbers"]
+              + claim_info.get("dates", []))
     for term in terms:
-        if term.lower() in haystack:
-            matched += 1.5 if term in claim_info["entities"] + claim_info["numbers"] else 1.0
+        if _term_in_text(term, haystack):
+            matched += 1.5 if term in strong else 1.0
     score = matched / max(len(terms), 1)
     claim = claim_info["claim"].lower()
     if len(claim) > 25 and claim[:60] in haystack:
@@ -392,13 +471,19 @@ def _relevance(item: dict, claim_info: dict) -> float:
 def _is_meaningful(item: dict, claim_info: dict, score: float) -> bool:
     """Guard against generic-word false matches."""
     haystack = f"{item['title']} {item['snippet']}".lower()
-    hits = sum(1 for t in claim_info["terms"] if t.lower() in haystack)
-    entity_hits = sum(1 for e in claim_info["entities"] if e.lower() in haystack)
-    number_hits = sum(1 for n in claim_info["numbers"] if n.lower() in haystack)
+    hits = sum(1 for t in claim_info["terms"]
+               if _term_in_text(t, haystack))
+    entity_hits = sum(1 for e in claim_info["entities"]
+                      if _term_in_text(e, haystack))
+    number_hits = sum(1 for n in claim_info["numbers"]
+                      if _term_in_text(n, haystack))
+    date_hits = sum(1 for d in claim_info.get("dates", [])
+                    if _term_in_text(d, haystack))
     if claim_info["entities"] or claim_info["numbers"]:
-        # A story is pinned down by its names/numbers; generic words
-        # like "mayor resigns scandal" must never match on their own.
-        return score >= 0.40 and hits >= 2 and (entity_hits + number_hits) >= 1
+        # A story is pinned down by its names/numbers/dates; generic
+        # words like "mayor resigns scandal" must never match alone.
+        return (score >= 0.40 and hits >= 2
+                and (entity_hits + number_hits + date_hits) >= 1)
     return score >= 0.40 and hits >= 4
 
 
@@ -415,7 +500,10 @@ def _official_name(item: dict) -> str | None:
     the index-reported source name (or the host) as publisher.
     """
     host = _host(item.get("url", ""))
-    for domain, name in OFFICIAL_SOURCES.items():
+    # Longest domain wins: bikes.punjab.gov.pk is the E-Bike Scheme,
+    # not merely the generic Punjab government entry.
+    for domain, name in sorted(OFFICIAL_SOURCES.items(),
+                               key=lambda item: -len(item[0])):
         if host == domain or host.endswith("." + domain):
             return name
     if host.endswith(".gov.pk") or host == "gov.pk":
@@ -614,7 +702,8 @@ def search_evidence(headline: str, body: str, language_code: str = "en",
                      "search for matching reports."))
         return base
 
-    cache_key = " ".join(claim_info["terms"]).lower()
+    cache_key = (language_code + ":" + " ".join(
+        claim_info["terms"]).lower())
     now = time.time()
     with _cache_lock:
         cached = _cache.get(cache_key)
@@ -622,6 +711,10 @@ def search_evidence(headline: str, body: str, language_code: str = "en",
             return dict(cached[1])
 
     terms_text = _query_terms_text(claim_info["terms"])
+    if claim_info.get("pakistan_context"):
+        locale_word = "پاکستان" if language_code == "ur" else "Pakistan"
+        if locale_word.lower() not in terms_text.lower():
+            terms_text = f"{terms_text} {locale_word}".strip()
     official_query = terms_text + " (" + " OR ".join(
         f"site:{d}" for d in _OFFICIAL_SITES) + ")"
     trusted_query = terms_text + " (" + " OR ".join(
@@ -631,9 +724,9 @@ def search_evidence(headline: str, body: str, language_code: str = "en",
     fetch = fetcher or _fetch_rss
     try:
         with ThreadPoolExecutor(max_workers=3) as pool:
-            official_future = pool.submit(_search, official_query, fetch)
-            trusted_future = pool.submit(_search, trusted_query, fetch)
-            factcheck_future = pool.submit(_search, factcheck_query, fetch)
+            official_future = pool.submit(_search, official_query, fetch, language_code)
+            trusted_future = pool.submit(_search, trusted_query, fetch, language_code)
+            factcheck_future = pool.submit(_search, factcheck_query, fetch, language_code)
             official_items, official_via = official_future.result(timeout=SEARCH_TIMEOUT * 3)
             trusted_items, trusted_via = trusted_future.result(timeout=SEARCH_TIMEOUT * 3)
             factcheck_items, factcheck_via = factcheck_future.result(timeout=SEARCH_TIMEOUT * 3)
@@ -731,7 +824,7 @@ def search_evidence(headline: str, body: str, language_code: str = "en",
     elif independent == 1:
         only = supporting[0]
         base.update(
-            state="supported",
+            state="one_trusted",
             headline=("Found on an official source"
                       if only["source_type"] == "official" else
                       "Found on one trusted outlet"),

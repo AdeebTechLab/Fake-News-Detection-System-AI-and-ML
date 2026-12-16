@@ -144,3 +144,15 @@ Settings (`.env` file beside `app.py`, or environment variables):
 - `POST /api/analysis/<id>/feedback` with
   `{"corrected_status": "REAL"}` (or `FAKE` / `UNCERTAIN`).
 - `GET /api/health` — includes honest storage booleans.
+
+
+## Saved-history privacy
+
+Locally, saved history stays easy to open. In production
+(`SIGNALLENS_ENV=production`), saved-history and analysis-detail
+reads are private by default. To read them, set a long private
+`SIGNALLENS_ADMIN_TOKEN` in `.env` and send it as the
+`X-SignalLens-Admin-Token` header, or explicitly set
+`SIGNALLENS_PUBLIC_HISTORY=1` only if you understand everyone can
+read saved headlines. Placeholder tokens never work. Feedback
+submission can still work while reads are private.
