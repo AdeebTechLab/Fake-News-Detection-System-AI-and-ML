@@ -921,6 +921,7 @@ def create_app(predictor: NewsPredictor | None = None,
                     "error": exc.message, "code": exc.code,
                     "setup": exc.setup, "deep_check": False,
                     "combined": combined,
+                    "display_verdict": combined["display_verdict"],
                     "final_answer": final_answer,
                     "one_final_answer": True,
                     "transformer": transformer_result,
@@ -956,6 +957,8 @@ def create_app(predictor: NewsPredictor | None = None,
                 crewai=crewai, final_answer=report["final_answer"],
                 overall=overall)
             report["ml_result"] = report["combined"]["ml"]
+            report["display_verdict"] = \
+                report["combined"]["display_verdict"]
             return {"ok": True, "status_code": 200, "payload": report}
 
         if async_requested:

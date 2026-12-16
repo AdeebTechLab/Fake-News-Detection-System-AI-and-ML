@@ -92,6 +92,56 @@ function percent(value) {
   return `${(value * 100).toFixed(1)}%`;
 }
 
+
+/* Big first word: REAL NEWS / FAKE NEWS / UNCERTAIN — VERIFY.
+   Backend overall.display_verdict decides (evidence first); this
+   fallback only covers older payloads without it. */
+function displayVerdictFor(result) {
+  const given = (result.overall || {}).display_verdict;
+  if (given && given.word) return given;
+  const probs = result.probabilities || {};
+  const base = {
+    real_percent: probs.real != null ? Math.round(probs.real * 1000) / 10 : null,
+    fake_percent: probs.fake != null ? Math.round(probs.fake * 1000) / 10 : null,
+    basis: "ML writing-style result — evidence not confirmed",
+  };
+  if (result.verdict_status === "confident" && result.leaning === "REAL")
+    return { ...base, word: "REAL NEWS", kind: "real" };
+  if (result.verdict_status === "confident" && result.leaning === "FAKE")
+    return { ...base, word: "FAKE NEWS", kind: "fake" };
+  return { ...base, word: "UNCERTAIN — VERIFY", kind: "uncertain" };
+}
+
+
+/* Sticky mini verdict: appears only after the big verdict scrolls
+   away, so the answer stays visible through the long result. */
+let stickyObserver = null;
+let stickyTarget = null;
+function watchStickyVerdict(element, display) {
+  const bar = byId("sticky-verdict");
+  const word = byId("sticky-verdict-word");
+  word.textContent = screenSafe(display.word) || "UNCERTAIN — VERIFY";
+  word.className = `sticky-verdict-word is-${display.kind || "uncertain"}`;
+  byId("sticky-verdict-percents").textContent =
+    `Real ${display.real_percent ?? "—"}% · Fake ${display.fake_percent ?? "—"}%`;
+  bar.className = `sticky-verdict verdict-${display.kind || "uncertain"}`;
+  stickyTarget = element;
+  if (stickyObserver) stickyObserver.disconnect();
+  setHidden(bar, true);
+  if (!element || !("IntersectionObserver" in window)) return;
+  stickyObserver = new IntersectionObserver((entries) => {
+    entries.forEach((entry) => {
+      const scrolledPast = !entry.isIntersecting &&
+        entry.boundingClientRect.top < 0;
+      setHidden(bar, !scrolledPast);
+    });
+  }, { threshold: 0 });
+  stickyObserver.observe(element);
+}
+byId("sticky-verdict-button").addEventListener("click", () => {
+  if (stickyTarget) stickyTarget.scrollIntoView({ behavior: "smooth", block: "start" });
+});
+
 function renderResult(result) {
   result = result || {};
   result.top_signals = result.top_signals || [];
@@ -106,16 +156,24 @@ function renderResult(result) {
   setHidden(resultContent, false);
 
   const overallBox = byId("overall-box");
-  if (result.overall) {
-    setHidden(overallBox, false);
-    overallBox.className = `overall-box is-${result.overall.status || "unverified"}`;
-    byId("overall-headline").textContent =
-      screenSafe(result.overall.headline);
-    byId("overall-detail").textContent =
-      screenSafe(result.overall.detail);
-  } else {
-    setHidden(overallBox, true);
-  }
+  const display = displayVerdictFor(result);
+  result.display_verdict = display;
+  setHidden(overallBox, false);
+  overallBox.className =
+    `overall-box verdict-first is-${(result.overall || {}).status || "style_only"} verdict-${display.kind || "uncertain"}`;
+  const bigVerdict = byId("big-verdict");
+  bigVerdict.textContent = screenSafe(display.word) || "UNCERTAIN — VERIFY";
+  bigVerdict.className = `big-verdict is-${display.kind || "uncertain"}`;
+  byId("big-verdict-basis").textContent = screenSafe(display.basis);
+  byId("big-value-real").textContent =
+    display.real_percent != null ? `${display.real_percent}%` : percent(result.probabilities.real);
+  byId("big-value-fake").textContent =
+    display.fake_percent != null ? `${display.fake_percent}%` : percent(result.probabilities.fake);
+  byId("overall-headline").textContent =
+    screenSafe((result.overall || {}).headline) || "Writing-style check only";
+  byId("overall-detail").textContent =
+    screenSafe((result.overall || {}).detail);
+  watchStickyVerdict(overallBox, display);
 
   const verdict = byId("verdict");
   const uncertain = result.verdict_status === "uncertain";
@@ -134,7 +192,7 @@ function renderResult(result) {
   byId("trust-line").textContent =
     `How much to trust it: ${result.reliability} — based on ${words.toLocaleString()} words checked. ${result.risk_level === "Low risk" ? "Still check it before you share." : "Check it before you share."}`;
   byId("result-live").textContent =
-    `${result.overall ? `Overall: ${screenSafe(result.overall.headline)}. ` : ""}Writing-style verdict: ${result.verdict}, ${result.confidence_percent}% style confidence, language ${(result.language || {}).name || "English"}. This judges the writing, not the facts.`;
+    `${screenSafe(display.word)}. Real ${byId("big-value-real").textContent}, Fake ${byId("big-value-fake").textContent}. ${screenSafe(display.basis)}. ${result.overall ? `${screenSafe(result.overall.headline)}. ` : ""}ML writing-style detail: ${result.verdict}, ${result.confidence_percent}% style confidence, language ${(result.language || {}).name || "English"}.`;
 
   const sourceBox = byId("source-box");
   if (result.source) {
@@ -421,8 +479,8 @@ function renderHistory() {
     const meta = document.createElement("span");
     meta.className = "history-meta";
     const pill = document.createElement("span");
-    pill.className = `pill ${entry.verdict_status === "uncertain" ? "pill-uncertain" : entry.prediction === "REAL" ? "pill-real" : "pill-fake"}`;
-    pill.textContent = entry.verdict_status === "uncertain" ? "Uncertain" : entry.prediction === "REAL" ? "Real News" : "Fake News";
+    pill.className = `pill pill-${entry.display_kind || (entry.verdict_status === "uncertain" ? "uncertain" : entry.prediction === "REAL" ? "real" : "fake")}`;
+    pill.textContent = entry.display_word || (entry.verdict_status === "uncertain" ? "UNCERTAIN — VERIFY" : entry.prediction === "REAL" ? "REAL NEWS" : "FAKE NEWS");
     meta.append(pill, `  ${entry.confidence}% confidence${entry.language ? ` · ${entry.language}` : ""} · ${entry.time}`);
 
     item.append(title, meta);
@@ -437,6 +495,8 @@ function saveToHistory(result, headline, text) {
     title,
     prediction: result.prediction,
     verdict_status: result.verdict_status,
+    display_word: (result.display_verdict || {}).word,
+    display_kind: (result.display_verdict || {}).kind,
     language: (result.language || {}).name,
     confidence: result.confidence_percent,
     time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
@@ -458,11 +518,14 @@ renderHistory();
 /* ---------------- Copy summary ---------------- */
 byId("copy-button").addEventListener("click", async (event) => {
   if (!lastResult) return;
+  const display = displayVerdictFor(lastResult);
   const summary = [
-    lastResult.overall ? `SignalLens overall: ${screenSafe(lastResult.overall.headline)} — ${screenSafe(lastResult.overall.detail)}` : null,
-    `Writing-style verdict: ${lastResult.verdict} (${lastResult.confidence_percent}% style score, language ${(lastResult.language || {}).name || "English"}${lastResult.verdict_status === "uncertain" ? `, leaning ${lastResult.leaning}` : ""})`,
+    `SignalLens result: ${screenSafe(display.word)}`,
+    `Real ${display.real_percent != null ? display.real_percent : Math.round(lastResult.probabilities.real * 1000) / 10}% · Fake ${display.fake_percent != null ? display.fake_percent : Math.round(lastResult.probabilities.fake * 1000) / 10}%`,
+    screenSafe(display.basis),
+    lastResult.overall ? `Evidence: ${screenSafe(lastResult.overall.headline)} — ${screenSafe(lastResult.overall.detail)}` : null,
+    `ML writing-style detail: ${lastResult.verdict} (${lastResult.confidence_percent}% style score, language ${(lastResult.language || {}).name || "English"}${lastResult.verdict_status === "uncertain" ? `, leaning ${lastResult.leaning}` : ""})`,
     screenSafe(lastHeadline) ? `Headline: ${screenSafe(lastHeadline)}` : null,
-    `Real ${percent(lastResult.probabilities.real)} · Fake ${percent(lastResult.probabilities.fake)}`,
     `How much to trust it: ${lastResult.reliability}. This judges how the story is written, not whether it is true. Confirm big claims with a trusted outlet.`,
     lastResult.source && lastResult.source.published_at ? `Published: ${lastResult.source.published_at}${lastResult.source.publisher ? ` by ${screenSafe(lastResult.source.publisher)}` : ""}` : null,
     lastResult.content_analysis && lastResult.content_analysis.headline_signal_count ? `Headline signals: ${lastResult.content_analysis.headline_signal_count} pattern(s) found; they do not change the model score.` : null,
@@ -570,6 +633,33 @@ function renderCombinedPanel(output, data) {
   const panel = deepEl("div", "combined-panel");
   panel.setAttribute("aria-label", "ML and CrewAI together result");
 
+  const display = combined.display_verdict || data.display_verdict || {};
+  const verdictFirst = deepEl("section",
+    `verdict-first combined-verdict-first verdict-${screenSafe(display.kind) || "uncertain"}`);
+  verdictFirst.setAttribute("aria-label", "Result verdict");
+  verdictFirst.append(
+    deepEl("p", "evidence-kicker", "Result — evidence first"),
+    deepEl("h3", `big-verdict is-${screenSafe(display.kind) || "uncertain"}`,
+           screenSafe(display.word) || "UNCERTAIN — VERIFY"),
+    deepEl("p", "big-verdict-basis", screenSafe(display.basis)),
+  );
+  const percents = deepEl("p", "big-verdict-percents");
+  const realSpan = deepEl("span", "label-real",
+    `Real ${display.real_percent ?? ml.real_percent ?? "—"}%`);
+  const fakeSpan = deepEl("span", "label-fake",
+    `Fake ${display.fake_percent ?? ml.fake_percent ?? "—"}%`);
+  percents.append(realSpan, deepEl("span", "big-verdict-sep", "·"), fakeSpan);
+  verdictFirst.appendChild(percents);
+  const reasonHeadline = display.reason_headline ||
+    (combined.overall || {}).headline;
+  const reason = display.reason || (combined.overall || {}).detail ||
+    (data.final_answer || {}).reason;
+  if (reasonHeadline) verdictFirst.appendChild(
+    deepEl("h4", "overall-headline", screenSafe(reasonHeadline)));
+  if (reason) verdictFirst.appendChild(
+    deepEl("p", "evidence-summary", screenSafe(reason)));
+  panel.appendChild(verdictFirst);
+
   const steps = deepEl("ol", "combined-steps");
   (combined.steps || []).forEach((step) => {
     const item = deepEl("li", `is-${screenSafe(step.status)}`);
@@ -606,6 +696,12 @@ function renderCombinedPanel(output, data) {
   ]));
   panel.appendChild(grid);
   output.appendChild(panel);
+  watchStickyVerdict(verdictFirst, {
+    word: display.word, kind: display.kind,
+    real_percent: display.real_percent ?? ml.real_percent,
+    fake_percent: display.fake_percent ?? ml.fake_percent,
+  });
+
   renderDeepFinalAnswer(output, data, true);
 }
 
@@ -619,6 +715,7 @@ function renderDeepFinalAnswer(output, data, combinedMode = false) {
     deepEl("p", "deep-final-kicker", "5. One final answer — ML + evidence + CrewAI together"),
     deepEl("h5", "deep-final-verdict",
            screenSafe(answer.verdict || data.status) || "UNVERIFIED"),
+    deepEl("h6", "deep-final-subtitle", "Why"),
     deepEl("p", "deep-final-reason",
            screenSafe(answer.reason || data.explanation)),
   );
@@ -637,7 +734,7 @@ function renderDeepFinalAnswer(output, data, combinedMode = false) {
 
   const claims = answer.claims_table || [];
   if (claims.length) {
-    card.appendChild(deepEl("h6", "deep-final-subtitle", "Claim by claim"));
+    card.appendChild(deepEl("h6", "deep-final-subtitle", "Claim check"));
     const tableWrap = deepEl("div", "deep-table-wrap");
     const table = deepEl("table", "deep-claims-table");
     const thead = deepEl("thead");
@@ -654,9 +751,29 @@ function renderDeepFinalAnswer(output, data, combinedMode = false) {
       const bits = (claim.entities_dates_numbers || []).map(screenSafe).filter(Boolean);
       if (bits.length) claimCell.appendChild(deepEl(
         "span", "deep-claim-meta", `Checked: ${bits.join(" · ")}`));
+      const whyCell = deepEl("td", "", screenSafe(claim.reason));
+      [["Supporting", claim.supporting_sources],
+       ["Contradicting", claim.contradicting_sources]].forEach(
+        ([label, items]) => {
+          (items || []).forEach((item) => {
+            const line = deepEl("span", "deep-claim-source");
+            line.append(`${label}: `);
+            const link = deepEl("a", "",
+              screenSafe(item.title) || screenSafe(item.publisher) || item.url);
+            link.href = item.url; link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            line.append(link, document.createTextNode(
+              [screenSafe(item.publisher), screenSafe(item.domain),
+               item.published ? String(item.published).slice(0, 25) : "",
+               item.syndicated_copies
+                 ? `copied on ${item.syndicated_copies} other website(s), counted once` : ""]
+                .filter(Boolean).join(" · ")));
+            whyCell.appendChild(line);
+          });
+        });
       row.append(claimCell,
         deepEl("td", "deep-claim-status", screenSafe(claim.status)),
-        deepEl("td", "", screenSafe(claim.reason)));
+        whyCell);
       tbody.appendChild(row);
     });
     table.append(thead, tbody); tableWrap.appendChild(table); card.appendChild(tableWrap);
@@ -691,23 +808,36 @@ function renderDeepFinalAnswer(output, data, combinedMode = false) {
     card.appendChild(list);
   });
 
-  if (!combinedMode) {
+  {
     const scores = answer.model_scores || {};
+    const combinedMl = (data.combined || {}).ml || {};
+    const combinedTrans = (data.combined || {}).transformer || {};
     const tfidf = scores.tfidf || {}; const trans = scores.transformer || {};
     const scoreBox = deepEl("div", "deep-score-line");
     scoreBox.appendChild(deepEl("p", "deep-final-subtitle", "Model pattern scores"));
     scoreBox.appendChild(deepEl("p", "", [
-      `TF-IDF ${screenSafe(tfidf.leaning || "")} ${tfidf.confidence_percent ?? ""}%`.trim(),
-      trans.available ? `Transformer second opinion ${screenSafe(trans.leaning || "")} ${trans.confidence_percent ?? ""}%`.trim()
+      `TF-IDF ${screenSafe(tfidf.leaning || combinedMl.leaning || "")} ${tfidf.confidence_percent ?? combinedMl.confidence_percent ?? ""}%`.trim(),
+      (trans.available || combinedTrans.available) ? `Transformer second opinion ${screenSafe(trans.leaning || combinedTrans.leaning || "")} ${trans.confidence_percent ?? combinedTrans.confidence_percent ?? ""}%`.trim()
         : "Transformer second opinion not available on this server",
     ].join(" · ")));
-    scoreBox.appendChild(deepEl("p", "deep-final-note", screenSafe(scores.note)));
+    scoreBox.appendChild(deepEl("p", "deep-final-note",
+      screenSafe(scores.note) ||
+      "Pattern scores only — not proof. Claim statuses rest on retrieved sources."));
     card.appendChild(scoreBox);
   }
   const agents = answer.agents_worked_together || data.agents || [];
   if (agents.length && !combinedMode) {
     card.appendChild(deepEl("p", "deep-final-note",
       `Agents that worked together: ${agents.map((agent) => screenSafe(agent.name)).filter(Boolean).join(" · ")}.`));
+  }
+  const unknowns = answer.what_is_still_unknown || [];
+  if (unknowns.length) {
+    card.appendChild(deepEl("h6", "deep-final-subtitle",
+                            "What is still unknown"));
+    const list = deepEl("ul", "deep-unknowns");
+    unknowns.forEach((item) =>
+      list.appendChild(deepEl("li", "", screenSafe(item))));
+    card.appendChild(list);
   }
   (answer.limitations || []).slice(0, 2).forEach((note) =>
     card.appendChild(deepEl("p", "deep-final-note", screenSafe(note))));

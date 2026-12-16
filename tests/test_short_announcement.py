@@ -102,6 +102,8 @@ def test_ui_has_one_overall_banner_above_style_verdict():
     js = (root / "static" / "js" / "app.js").read_text(encoding="utf-8")
     assert html.count('id="overall-box"') == 1
     assert html.index('id="overall-box"') < html.index('id="verdict"')
-    assert "Overall — evidence first" in html
+    assert "Result — evidence first" in html
+    assert 'id="big-verdict"' in html
+    assert html.index('id="big-verdict"') < html.index('id="verdict"')
     assert "style score" in html
     assert 'result.overall' in js

@@ -823,8 +823,12 @@ def _clean_citations(values, allowed: set[str]) -> list[str]:
 
 
 def _scrub_certainty(text: str) -> str:
-    return re.sub(r"\b100\s*%\s*(certain|correct|true|accurate|sure)?",
+    text = re.sub(r"\b100\s*%\s*(certain|correct|true|accurate|sure)?",
                   "[certainty claim removed]", text, flags=re.I)
+    return re.sub(
+        r"\b(guaranteed|definitely true|proven true|certainly true|"
+        r"perfectly accurate)\b",
+        "[certainty claim removed]", text, flags=re.I)
 
 
 def _with_single_source_note(text: str) -> str:
@@ -878,6 +882,41 @@ def _independent_count(urls, context: dict) -> int:
         else:
             groups.append({"publisher": publisher, "words": words})
     return len(groups)
+
+
+
+def _deterministic_match(claim_text: str, deterministic: list) -> dict | None:
+    """Best deterministic claim row for an agent claim, by word overlap."""
+    words = {w for w in re.findall(r"[a-z0-9]+", claim_text.lower())
+             if len(w) > 2}
+    if not words:
+        return None
+    best, best_score = None, 0.0
+    for row in deterministic:
+        if not isinstance(row, dict):
+            continue
+        other = {w for w in re.findall(
+            r"[a-z0-9]+",
+            str(row.get("claim") or row.get("text") or "").lower())
+            if len(w) > 2}
+        if not other:
+            continue
+        score = len(words & other) / max(len(words | other), 1)
+        if score > best_score:
+            best, best_score = row, score
+    return best if best_score >= 0.45 else None
+
+
+def _source_detail(match: dict) -> dict:
+    return {
+        "publisher": match.get("publisher") or match.get("source"),
+        "source_type": match.get("source_type"),
+        "domain": match.get("domain"),
+        "title": match.get("title"),
+        "url": match["url"],
+        "published": match.get("published") or None,
+        "syndicated_copies": match.get("syndicated_copies", 0),
+    }
 
 
 def validate_report(report: dict, context: dict) -> dict:
@@ -934,6 +973,20 @@ def validate_report(report: dict, context: dict) -> dict:
         elif claim_status == "SUPPORTED":
             if _independent_count(supporting, context) < 2:
                 claim_status = "PARTLY SUPPORTED"
+        deterministic_rows = (context.get("claim_verification") or {}).get(
+            "claims") or []
+        det = _deterministic_match(
+            _screen_safe(item.get("claim")), deterministic_rows)
+        det_status = str((det or {}).get("status") or "").upper()
+        if det_status == "OUT OF CONTEXT":
+            # Old-as-new is a date fact; agents cannot upgrade it.
+            claim_status = "OUT OF CONTEXT"
+        elif det_status == "CONTRADICTED" and claim_status in {
+                "SUPPORTED", "PARTLY SUPPORTED"}:
+            claim_status = "MIXED EVIDENCE"
+        elif det_status == "UNVERIFIED" and claim_status == "SUPPORTED" \
+                and _independent_count(supporting, context) < 2:
+            claim_status = "PARTLY SUPPORTED"
         reason = two_sentences(_scrub_certainty(_strip_unknown_urls(
             _screen_safe(item.get("reason") or item.get("finding"))[:400],
             allowed)))
@@ -995,6 +1048,23 @@ def validate_report(report: dict, context: dict) -> dict:
     if not context["retrieved_sources"]:
         status = "UNVERIFIED"
 
+    # Overall must agree with its own claim table.
+    claim_statuses = [c["status"] for c in claims]
+    if claims and all(cs in {"UNVERIFIED", "VERIFICATION UNAVAILABLE"}
+                      for cs in claim_statuses):
+        status = "PARTLY SUPPORTED" if citations and status in {
+            "SUPPORTED", "PARTLY SUPPORTED"} else "UNVERIFIED"
+    elif status == "SUPPORTED" and any(
+            cs in {"PARTLY SUPPORTED", "UNVERIFIED", "MISLEADING"}
+            for cs in claim_statuses):
+        status = "PARTLY SUPPORTED"
+    elif status == "SUPPORTED" and any(
+            cs in {"MIXED EVIDENCE", "CONTRADICTED", "OUT OF CONTEXT"}
+            for cs in claim_statuses):
+        status = "MIXED EVIDENCE"
+    elif status in {"SUPPORTED", "PARTLY SUPPORTED"} and \
+            "CONTRADICTED" in claim_statuses:
+        status = "MIXED EVIDENCE"
     explanation = two_sentences(_scrub_certainty(_strip_unknown_urls(
         _screen_safe(report.get("explanation"))[:900], allowed)))
     if status == "PARTLY SUPPORTED" and "only one source" not in \
@@ -1024,6 +1094,35 @@ def validate_report(report: dict, context: dict) -> dict:
 
 
 
+
+def _unknowns(report: dict, context: dict, models_disagree: bool) -> list:
+    """Honest unknowns, derived deterministically — never invented."""
+    items = []
+    for claim in report.get("claims") or []:
+        if claim.get("status") in {"UNVERIFIED",
+                                   "VERIFICATION UNAVAILABLE"}:
+            items.append("No matching retrieved source yet for: "
+                         + claim.get("claim", "")[:160])
+        elif claim.get("single_source"):
+            items.append("Only one independent source so far for: "
+                         + claim.get("claim", "")[:160])
+    collection = context.get("source_collection") or {}
+    if not collection.get("official_count"):
+        items.append("No official government/institution report was "
+                     "retrieved for this claim.")
+    if models_disagree:
+        items.append("The ML and transformer pattern scores disagree; "
+                     "the verdict rests on retrieved sources, not "
+                     "on either score.")
+    if not items:
+        items.append("Details beyond the retrieved reports (exact "
+                     "dates, figures, or later updates) are not "
+                     "confirmed here; open the sources to check.")
+    items.append("This is verification support, not proof, and "
+                 "never 100%.")
+    return items[:6]
+
+
 def build_final_answer(report: dict, context: dict) -> dict:
     """The single answer the user sees, assembled once.
 
@@ -1035,18 +1134,14 @@ def build_final_answer(report: dict, context: dict) -> dict:
     """
     cited = set(report["citations"])
     groups = {"official": [], "fact_checkers": [], "trusted_news": []}
-    for match in context["retrieved_sources"]:
+    by_url = {m["url"]: m for m in context["retrieved_sources"]}
+    rank = {"official": 0, "fact-check": 1, "trusted news": 2}
+    ordered = sorted(context["retrieved_sources"],
+                     key=lambda m: rank.get(m.get("source_type"), 3))
+    for match in ordered:
         if match["url"] not in cited:
             continue
-        entry = {
-            "publisher": match.get("publisher") or match.get("source"),
-            "source_type": match["source_type"],
-            "domain": match.get("domain"),
-            "title": match.get("title"),
-            "url": match["url"],
-            "published": match.get("published") or None,
-            "syndicated_copies": match.get("syndicated_copies", 0),
-        }
+        entry = _source_detail(match)
         key = {"official": "official", "fact-check": "fact_checkers",
                "trusted news": "trusted_news"}.get(
                    match["source_type"], "trusted_news")
@@ -1068,6 +1163,14 @@ def build_final_answer(report: dict, context: dict) -> dict:
             "entities_dates_numbers":
                 claim["entities_dates_numbers"],
             "single_source": claim["single_source"],
+            "supporting_sources": [
+                _source_detail(by_url[u])
+                for u in claim.get("supporting_sources") or []
+                if u in by_url],
+            "contradicting_sources": [
+                _source_detail(by_url[u])
+                for u in claim.get("contradicting_sources") or []
+                if u in by_url],
         } for claim in report["claims"]],
         "sources_used": groups,
         "source_collection": context.get("source_collection"),
@@ -1085,6 +1188,9 @@ def build_final_answer(report: dict, context: dict) -> dict:
         "dataset_and_model": context.get("dataset_and_model"),
         "agents_worked_together": AGENT_ROLES,
         "limitations": report["limitations"],
+        "what_is_still_unknown": _unknowns(report, context, disagree),
+        "structure": ["Verdict", "Why", "Claim check", "Sources",
+                      "Model scores", "What is still unknown"],
     }
 
 

@@ -188,42 +188,37 @@
               </div>
               <h3>Result will show up here</h3>
               <p>Add a story or a link, press <strong>Check News</strong>, and you will get
-                 the verdict, how sure the model is, and the words behind it.</p>
+                 <strong>REAL NEWS</strong>, <strong>FAKE NEWS</strong> or <strong>UNCERTAIN — VERIFY</strong> first, then the evidence and model details.</p>
             </div>
 
             <section class="deep-box combined-box" id="combined-box" aria-label="ML and CrewAI together" hidden>
-              <p class="evidence-kicker">One-click combined flow</p>
+              <div id="combined-output" aria-live="polite"></div>
+              <p class="evidence-kicker combined-flow-note">One-click combined flow</p>
               <h4 class="evidence-headline">ML + CrewAI together</h4>
               <p class="evidence-summary">1 TF-IDF ML model · 2 Transformer second opinion · 3 Live evidence + claims · 4 CrewAI 9 agents (Gemini first, Groq fallback) · 5 One final answer. Model scores are pattern opinions, not evidence.</p>
-              <div id="combined-output" aria-live="polite"></div>
             </section>
 
             <div id="result-content" hidden>
-              <section class="overall-box" id="overall-box" aria-label="Overall assessment" hidden>
-                <p class="evidence-kicker">Overall — evidence first</p>
-                <h3 class="overall-headline" id="overall-headline">—</h3>
+              <section class="overall-box verdict-first" id="overall-box" aria-label="Overall assessment">
+                <p class="evidence-kicker">Result — evidence first</p>
+                <h3 class="big-verdict" id="big-verdict">UNCERTAIN — VERIFY</h3>
+                <p class="big-verdict-basis" id="big-verdict-basis">ML writing-style result — evidence not confirmed</p>
+                <p class="big-verdict-percents">
+                  <span class="label-real">Real <strong id="big-value-real">0%</strong></span>
+                  <span class="big-verdict-sep" aria-hidden="true">·</span>
+                  <span class="label-fake">Fake <strong id="big-value-fake">0%</strong></span>
+                </p>
+                <h4 class="overall-headline" id="overall-headline">—</h4>
                 <p class="evidence-summary" id="overall-detail"></p>
               </section>
-              <div class="verdict-row">
-                <div>
-                  <p class="verdict-kicker">Writing-style verdict</p>
-                  <h3 class="verdict" id="verdict">—</h3>
-                  <p class="language-line" id="language-line">—</p>
-                  <p class="trust-line" id="trust-line">—</p>
-                  <p class="verdict-disclaimer">This judges how the story is written. The live evidence check below is separate — neither one is proof, and no checker can promise 100%.</p>
-                </div>
-                <div class="confidence-ring" id="confidence-ring" role="img" aria-label="Confidence">
-                  <span id="confidence-value">0%</span>
-                  <small>style score</small>
-                </div>
-              </div>
-
-              <div class="source-box" id="source-box" hidden>
-                <p class="source-kicker" id="source-kicker">Source</p>
-                <p class="source-title" id="source-title" dir="auto"></p>
-                <p class="source-note" id="source-note"></p>
-              </div>
-
+              <nav class="result-nav" aria-label="Result sections">
+                <a href="#overall-box">Verdict</a>
+                <a href="#evidence-box">Evidence &amp; sources</a>
+                <a href="#claims-box">Claims</a>
+                <a href="#ml-detail">ML model</a>
+                <a href="#deep-box">Transformer + CrewAI</a>
+                <a href="#words-section">Words</a>
+              </nav>
               <div class="probability-block">
                 <div class="probability-row">
                   <span class="probability-label label-real">Real</span>
@@ -236,20 +231,6 @@
                   <span class="probability-value" id="value-fake">0%</span>
                 </div>
               </div>
-
-              <div class="result-meta">
-                <div><span>Words checked</span><strong id="words-analysed">—</strong></div>
-                <div><span>How much to trust it</span><strong id="reliability">—</strong></div>
-                <div><span>Language</span><strong id="result-language">—</strong></div>
-                <div><span>Model test score</span><strong id="result-accuracy">—</strong></div>
-              </div>
-
-              <section class="evidence-box" id="headline-box" aria-label="Headline and input signals" hidden>
-                <p class="evidence-kicker">Headline &amp; input signals</p>
-                <h4 class="evidence-headline" id="headline-headline">—</h4>
-                <div id="headline-signals"></div>
-                <p class="evidence-note" id="headline-note"></p>
-              </section>
 
               <section class="evidence-box" id="evidence-box" aria-label="Live evidence check">
                 <p class="evidence-kicker">Live evidence check</p>
@@ -270,6 +251,44 @@
                 <p class="evidence-note" id="claims-note"></p>
               </section>
 
+              <section class="result-section" id="ml-detail" aria-label="ML model detail">
+                <p class="evidence-kicker">ML model</p>
+                <h4 class="result-section-title">What the writing-style model saw</h4>
+              <div class="verdict-row">
+                <div>
+                  <p class="verdict-kicker">ML writing-style detail</p>
+                  <h3 class="verdict" id="verdict">—</h3>
+                  <p class="language-line" id="language-line">—</p>
+                  <p class="trust-line" id="trust-line">—</p>
+                  <p class="verdict-disclaimer">This judges how the story is written. The live evidence check above is separate — neither one is proof, and no checker can promise 100%.</p>
+                </div>
+                <div class="confidence-ring" id="confidence-ring" role="img" aria-label="Confidence">
+                  <span id="confidence-value">0%</span>
+                  <small>style score</small>
+                </div>
+              </div>
+
+              <div class="source-box" id="source-box" hidden>
+                <p class="source-kicker" id="source-kicker">Source</p>
+                <p class="source-title" id="source-title" dir="auto"></p>
+                <p class="source-note" id="source-note"></p>
+              </div>
+
+              <div class="result-meta">
+                <div><span>Words checked</span><strong id="words-analysed">—</strong></div>
+                <div><span>How much to trust it</span><strong id="reliability">—</strong></div>
+                <div><span>Language</span><strong id="result-language">—</strong></div>
+                <div><span>Model test score</span><strong id="result-accuracy">—</strong></div>
+              </div>
+
+              <section class="evidence-box" id="headline-box" aria-label="Headline and input signals" hidden>
+                <p class="evidence-kicker">Headline &amp; input signals</p>
+                <h4 class="evidence-headline" id="headline-headline">—</h4>
+                <div id="headline-signals"></div>
+                <p class="evidence-note" id="headline-note"></p>
+              </section>
+
+              </section>
               <section class="deep-box" id="deep-box" aria-label="ML and CrewAI together">
                 <p class="evidence-kicker">One-click combined flow</p>
                 <h4 class="evidence-headline">ML + CrewAI together</h4>
@@ -278,18 +297,7 @@
                 <div id="deep-output" aria-live="polite"></div>
               </section>
 
-              <section class="deep-box" id="feedback-box" aria-label="Result feedback" hidden>
-                <p class="evidence-kicker">Saved analysis</p>
-                <h4 class="evidence-headline">Was this result right?</h4>
-                <p class="evidence-summary">This check was saved to the server database (metadata and evidence links only, not your full text). If the verdict looks wrong, mark the correct one — it helps improve SignalLens.</p>
-                <div class="example-row" role="group" aria-label="Mark correct verdict">
-                  <button type="button" class="chip" data-feedback="REAL">It is real</button>
-                  <button type="button" class="chip" data-feedback="FAKE">It is fake</button>
-                  <button type="button" class="chip" data-feedback="UNCERTAIN">Not sure</button>
-                </div>
-                <p class="evidence-note" id="feedback-note" aria-live="polite"></p>
-              </section>
-
+              <section class="result-section" id="words-section" aria-label="Words behind this result">
               <h4>Words behind this result</h4>
               <p class="signals-note" id="signals-note">These words from your story pushed the model hardest.</p>
               <div id="signals-real-wrap">
@@ -303,6 +311,19 @@
               <p class="signals-note" id="signals-empty" hidden>No dominant word signals found.</p>
 
               <div class="warnings" id="warnings"></div>
+
+              </section>
+              <section class="deep-box" id="feedback-box" aria-label="Result feedback" hidden>
+                <p class="evidence-kicker">Saved analysis</p>
+                <h4 class="evidence-headline">Was this result right?</h4>
+                <p class="evidence-summary">This check was saved to the server database (metadata and evidence links only, not your full text). If the verdict looks wrong, mark the correct one — it helps improve SignalLens.</p>
+                <div class="example-row" role="group" aria-label="Mark correct verdict">
+                  <button type="button" class="chip" data-feedback="REAL">It is real</button>
+                  <button type="button" class="chip" data-feedback="FAKE">It is fake</button>
+                  <button type="button" class="chip" data-feedback="UNCERTAIN">Not sure</button>
+                </div>
+                <p class="evidence-note" id="feedback-note" aria-live="polite"></p>
+              </section>
 
               <details class="technical-details">
                 <summary>Technical bits</summary>
@@ -458,6 +479,13 @@
   </footer>
 
   <script type="application/json" id="signallens-examples">{{ examples|tojson }}</script>
-  <script src="{{ url_for('static', filename='js/app.js', v=asset_version) }}" defer></script>
+      <div class="sticky-verdict" id="sticky-verdict" hidden>
+      <button type="button" class="sticky-verdict-button" id="sticky-verdict-button">
+        <span class="sticky-verdict-word" id="sticky-verdict-word">UNCERTAIN — VERIFY</span>
+        <span class="sticky-verdict-percents" id="sticky-verdict-percents"></span>
+        <span class="sticky-verdict-top">Back to verdict ↑</span>
+      </button>
+    </div>
+<script src="{{ url_for('static', filename='js/app.js', v=asset_version) }}" defer></script>
 </body>
 </html>

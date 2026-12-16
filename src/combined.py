@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import re
 
+from src.overall import display_verdict_for
+
 _REMOVED_SCRIPT_RE = re.compile("[\u0900-\u097f\ua8e0-\ua8ff\u0a00-\u0a7f]+")
 
 
@@ -132,9 +134,18 @@ def fallback_final_answer(overall: dict, evidence: dict | None,
             "entities_dates_numbers":
                 claim.get("entities_dates_numbers") or [],
             "single_source": bool(claim.get("single_source_note")),
+            "supporting_sources": [],
+            "contradicting_sources": [],
         } for claim in claim_items if isinstance(claim, dict)],
         "sources_used": {"official": [], "fact_checkers": [],
                          "trusted_news": []},
+        "what_is_still_unknown": [
+            "CrewAI did not complete, so this answer rests on the "
+            "ML result and retrieved evidence only.",
+            "This is verification support, not proof, and never 100%.",
+        ],
+        "structure": ["Verdict", "Why", "Claim check", "Sources",
+                      "Model scores", "What is still unknown"],
         "limitations": [
             _safe(crewai.get("message"), 500),
             "ML and transformer scores are writing-pattern opinions, "
@@ -169,6 +180,10 @@ def build_combined(*, ml_result: dict, evidence: dict | None,
                  "transformer status, retrieved evidence and claims "
                  "together. Gemini runs first; Groq is fallback."),
     }
+    display = display_verdict_for(
+        overall, {**ml_result, "real_percent": ml["real_percent"],
+                  "fake_percent": ml["fake_percent"]},
+        final_answer=final_answer)
     steps = [
         {"id": "ml_tfidf", "label": "1. TF-IDF ML model",
          "status": ml["status"],
@@ -191,8 +206,7 @@ def build_combined(*, ml_result: dict, evidence: dict | None,
           if crewai_part["provider_label"] else "CrewAI status shown")},
         {"id": "final_answer", "label": "5. One final answer",
          "status": "completed",
-         "detail": _safe(final_answer.get("verdict") or
-                         final_answer.get("status") or "UNVERIFIED", 80)},
+         "detail": display["word"]},
     ]
     return {
         "mode": "ml_crewai_together",
@@ -204,6 +218,7 @@ def build_combined(*, ml_result: dict, evidence: dict | None,
         "evidence": evidence_part,
         "crewai": crewai_part,
         "overall": overall or {},
+        "display_verdict": display,
         "final_answer": final_answer,
         "one_final_answer": True,
         "note": ("One flow: TF-IDF ML + transformer status + live "

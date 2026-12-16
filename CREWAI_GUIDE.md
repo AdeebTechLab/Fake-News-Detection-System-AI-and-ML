@@ -51,6 +51,28 @@ transformer, with any disagreement stated). While the agents work,
 the page says plainly that they are working together; there is no
 invented per-agent progress.
 
+### Verdict first, long vertical result
+
+Every result starts with one very large word — **REAL NEWS**,
+**FAKE NEWS**, or **UNCERTAIN — VERIFY** — with Real % / Fake %
+directly under it, then the evidence reason. Supported evidence
+shows REAL NEWS; a debunking fact-check shows FAKE NEWS; one source,
+mixed, missing, short, or low-confidence results stay UNCERTAIN —
+VERIFY (missing evidence is never fake). A confident ML-only result
+is labelled "ML writing-style result — evidence not confirmed".
+The result then reads top-to-bottom in one long vertical column
+(section navigation + sticky mini verdict bar while scrolling),
+with wide horizontal bands inside each section on desktop:
+percentage bars, evidence/source rows, claim table, and the
+ML | Transformer | Evidence | CrewAI comparison strip. Mobile
+stacks everything vertically. The CrewAI final answer is structured
+Verdict → Why → Claim check (exact supporting/contradicting source
+links and dates) → Sources → Model scores → What is still unknown.
+Server-side guards strip invented URLs, scrub certainty claims,
+downgrade unsupported verdicts, keep one source at PARTLY
+SUPPORTED, force deterministic OUT OF CONTEXT, and keep missing
+evidence UNVERIFIED. No answer is perfect or 100%.
+
 Agents can cite only links SignalLens retrieved. They cannot invent
 sources. The agent verdict is separate from the ML writing-style
 verdict, and it is never 100% proof. "No matching report found"
