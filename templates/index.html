@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="SignalLens checks whether a news story in English, Urdu or Punjabi reads like real reporting or fake news. Paste the text or drop in a link.">
+  <title>SignalLens | Fake News Checker</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v=asset_version) }}">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23141414'/%3E%3Crect x='6' y='18' width='4' height='8' fill='%23ffffff'/%3E%3Crect x='13' y='13' width='4' height='13' fill='%23ffffff'/%3E%3Crect x='20' y='8' width='4' height='18' fill='%23ffffff'/%3E%3Ccircle cx='25' cy='7' r='3' fill='%23c8102e'/%3E%3C/svg%3E">
+</head>
+<body>
+  <a class="skip-link" href="#checker">Skip to the news checker</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#" aria-label="SignalLens home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="24" height="24"><rect x="4" y="19" width="5" height="9"/><rect x="12" y="13" width="5" height="15"/><rect x="20" y="7" width="5" height="21"/><circle cx="26" cy="6" r="3.2" class="brand-dot"/></svg>
+        </span>
+        <span class="brand-name">Signal<em>Lens</em></span>
+      </a>
+      <nav class="main-nav" aria-label="Main">
+        <a href="#checker">Check news</a>
+        <a href="#how-it-works">How it works</a>
+        <a href="#performance">Test results</a>
+        <a href="#limitations">Limitations</a>
+      </nav>
+      <span class="header-badge">ENGLISH · URDU · PUNJABI</span>
+    </div>
+  </header>
+
+  <main>
+    <!-- ============================ HERO ============================ -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow">Fake news checker</p>
+          <h1>Does this story<br>read like <em>real news?</em></h1>
+          <p class="hero-lede">
+            Paste the story, or just drop in the link. SignalLens reads the
+            words, tells you if the writing looks like proper reporting or
+            made-up news, then searches live for the same story on trusted
+            outlets and fact-checkers, and checks each factual claim
+            separately — separate answers, side by side.
+            It works in English, Urdu and Punjabi — it
+            spots the language itself, you do not have to pick one.
+          </p>
+          <div class="hero-actions">
+            <a class="button button-primary" href="#checker">Check a story</a>
+            <a class="hero-text-link" href="#performance">How well does it work?</a>
+          </div>
+          {% if metrics %}
+          <dl class="hero-stats">
+            <div>
+              <dt>{{ "{:,}".format(metrics.languages|sum(attribute="articles_used")) }}</dt>
+              <dd>stories it learned from, in 3 languages</dd>
+            </div>
+            <div>
+              <dt>{{ "%.1f"|format(metrics.current_holdout.balanced_accuracy * 100) }}%</dt>
+              <dd>English score on unseen current news: today's Pakistani articles + newest verified-false claims</dd>
+            </div>
+            <div>
+              <dt>3</dt>
+              <dd>languages: English, Urdu, Punjabi</dd>
+            </div>
+          </dl>
+          {% endif %}
+        </div>
+
+        <aside class="hero-card" aria-label="What the model looks at">
+          <h2>What it looks for</h2>
+          <ul class="signal-list">
+            <li><span class="dot dot-real"></span> Calm reporting, names, places, quotes</li>
+            <li><span class="dot dot-fake"></span> Shouting headlines and secret-plot talk</li>
+            <li><span class="dot dot-neutral"></span> A separate model for each language, picked by test results</li>
+          </ul>
+          <p class="hero-card-note">
+            Under the hood each language has its own small machine-learning model.
+            It judges how a story is written, not whether every claim in it
+            is true. For anything important, check a trusted outlet too.
+          </p>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ========================== CHECKER ========================== -->
+    <section class="section" id="checker">
+      <div class="container">
+        <div class="section-heading">
+          <p class="eyebrow">Check a story</p>
+          <h2>Paste it here</h2>
+          <p>Full stories work best, in English, Urdu or Punjabi. A headline on its own is usually not enough to judge. Got a link instead? Use the Paste link tab and we will pull the words out for you.</p>
+        </div>
+
+        {% if model_error %}
+        <div class="alert alert-error" role="alert">
+          The trained model is not loaded yet ({{ model_error }}).
+          Run <code>python -m src.train</code>, then restart the app.
+        </div>
+        {% endif %}
+
+        <div class="checker-grid">
+          <div class="card checker-card">
+            <div class="checker-tabs" role="tablist" aria-label="Checking method">
+              <button type="button" class="checker-tab is-active" id="tab-text" role="tab" aria-selected="true" aria-controls="panel-text">Paste text</button>
+              <button type="button" class="checker-tab" id="tab-link" role="tab" aria-selected="false" tabindex="-1" aria-controls="panel-link">Paste link</button>
+            </div>
+
+          <form id="predict-form" novalidate>
+           <div id="panel-text" role="tabpanel" aria-labelledby="tab-text">
+            <div class="field">
+              <label for="headline">Headline <span class="optional">(optional)</span></label>
+              <input id="headline" name="headline" type="text" maxlength="500"
+                     dir="auto" placeholder="Type or paste the headline"
+                     autocomplete="off">
+            </div>
+
+            <div class="field">
+              <div class="field-row">
+                <label for="article">Article text <span class="optional">(required — full article works best)</span></label>
+                <span class="counter" id="counter">0 words · 0 / 30,000 characters</span>
+              </div>
+              <textarea dir="auto" id="article" name="text" rows="11" maxlength="30000" required aria-required="true" aria-describedby="form-error"
+                        placeholder="Paste the whole story here. The more text, the better the result."></textarea>
+            </div>
+
+            <div class="example-row" aria-label="Example articles">
+              {% for example in examples %}
+              <button type="button" class="chip" data-example="{{ loop.index0 }}">{{ example.label }}</button>
+              {% endfor %}
+              <button type="button" class="chip chip-clear" id="clear-button">Clear</button>
+            </div>
+
+            <p class="form-error" id="form-error" role="alert" hidden></p>
+
+            <button class="button button-primary button-large" id="submit-button" type="submit">
+              <span id="submit-label">Check News</span>
+            </button>
+            <p class="privacy-note">Your full text is not saved by default. Only the claim's key words are sent to a live news search (Google/Bing News) for the evidence check. <span id="storage-status"></span></p>
+           </div>
+          </form>
+
+          <form id="link-form" novalidate hidden>
+           <div id="panel-link" role="tabpanel" aria-labelledby="tab-link">
+            <div class="field">
+              <label for="link-url">YouTube, X or news-article link</label>
+              <input id="link-url" name="url" type="url" maxlength="2048"
+                     placeholder="Paste a YouTube, X or news-article link…"
+                     autocomplete="off" inputmode="url" required aria-required="true" aria-describedby="link-helper link-error">
+              <p class="field-helper" id="link-helper">One single story, video or post link — not a homepage. Examples: youtube.com/watch?v=…, x.com/…/status/…, or one news article in a supported language.</p>
+            </div>
+
+            <div class="example-row" aria-label="Supported link types">
+              <span class="chip chip-static">YouTube — title + transcript</span>
+              <span class="chip chip-static">X post — post text</span>
+              <span class="chip chip-static">News site — article text</span>
+            </div>
+
+            <p class="form-error" id="link-error" role="alert" hidden></p>
+
+            <button class="button button-primary button-large" id="link-submit-button" type="submit">
+              <span id="link-submit-label">Fetch &amp; Check Link</span>
+            </button>
+            <p class="privacy-note">
+              We open the link, read the public text on that page, and check
+              it here. The full text is not saved by default.
+              Private videos, videos with no English/Urdu/Punjabi captions, and protected
+              X posts will not open this way. Copy their text into the
+              Paste text tab instead.
+            </p>
+           </div>
+          </form>
+          </div>
+
+          <!-- Result panel -->
+          <section class="card result-card" id="result-card" aria-label="Analysis result">
+            <p class="visually-hidden" id="result-live" aria-live="polite"></p>
+            <div class="result-empty" id="result-empty">
+              <div class="result-empty-mark" aria-hidden="true">
+                <svg viewBox="0 0 48 48" width="40" height="40"><circle cx="21" cy="21" r="12" fill="none" stroke="currentColor" stroke-width="3.5"/><path d="M30 30l11 11" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>
+              </div>
+              <h3>Result will show up here</h3>
+              <p>Add a story or a link, press <strong>Check News</strong>, and you will get
+                 the verdict, how sure the model is, and the words behind it.</p>
+            </div>
+
+            <div id="result-content" hidden>
+              <section class="overall-box" id="overall-box" aria-label="Overall assessment" hidden>
+                <p class="evidence-kicker">Overall — evidence first</p>
+                <h3 class="overall-headline" id="overall-headline">—</h3>
+                <p class="evidence-summary" id="overall-detail"></p>
+              </section>
+              <div class="verdict-row">
+                <div>
+                  <p class="verdict-kicker">Writing-style verdict</p>
+                  <h3 class="verdict" id="verdict">—</h3>
+                  <p class="language-line" id="language-line">—</p>
+                  <p class="trust-line" id="trust-line">—</p>
+                  <p class="verdict-disclaimer">This judges how the story is written. The live evidence check below is separate — neither one is proof, and no checker can promise 100%.</p>
+                </div>
+                <div class="confidence-ring" id="confidence-ring" role="img" aria-label="Confidence">
+                  <span id="confidence-value">0%</span>
+                  <small>style score</small>
+                </div>
+              </div>
+
+              <div class="source-box" id="source-box" hidden>
+                <p class="source-kicker" id="source-kicker">Source</p>
+                <p class="source-title" id="source-title" dir="auto"></p>
+                <p class="source-note" id="source-note"></p>
+              </div>
+
+              <div class="probability-block">
+                <div class="probability-row">
+                  <span class="probability-label label-real">Real</span>
+                  <div class="bar"><div class="bar-fill fill-real" id="bar-real"></div></div>
+                  <span class="probability-value" id="value-real">0%</span>
+                </div>
+                <div class="probability-row">
+                  <span class="probability-label label-fake">Fake</span>
+                  <div class="bar"><div class="bar-fill fill-fake" id="bar-fake"></div></div>
+                  <span class="probability-value" id="value-fake">0%</span>
+                </div>
+              </div>
+
+              <div class="result-meta">
+                <div><span>Words checked</span><strong id="words-analysed">—</strong></div>
+                <div><span>How much to trust it</span><strong id="reliability">—</strong></div>
+                <div><span>Language</span><strong id="result-language">—</strong></div>
+                <div><span>Model test score</span><strong id="result-accuracy">—</strong></div>
+              </div>
+
+              <section class="evidence-box" id="headline-box" aria-label="Headline and input signals" hidden>
+                <p class="evidence-kicker">Headline &amp; input signals</p>
+                <h4 class="evidence-headline" id="headline-headline">—</h4>
+                <div id="headline-signals"></div>
+                <p class="evidence-note" id="headline-note"></p>
+              </section>
+
+              <section class="evidence-box" id="evidence-box" aria-label="Live evidence check">
+                <p class="evidence-kicker">Live evidence check</p>
+                <h4 class="evidence-headline" id="evidence-headline">—</h4>
+                <p class="evidence-summary" id="evidence-summary"></p>
+                <div id="evidence-official"></div>
+                <div id="evidence-factchecks"></div>
+                <div id="evidence-trusted"></div>
+                <p class="evidence-note" id="evidence-note"></p>
+              </section>
+
+
+              <section class="evidence-box" id="claims-box" aria-label="Claim by claim verification" hidden>
+                <p class="evidence-kicker">Claim-by-claim verification</p>
+                <h4 class="evidence-headline" id="claims-headline">—</h4>
+                <p class="evidence-summary" id="claims-summary"></p>
+                <div id="claims-list"></div>
+                <p class="evidence-note" id="claims-note"></p>
+              </section>
+
+              <section class="deep-box" id="deep-box" aria-label="CrewAI Deep Check">
+                <p class="evidence-kicker">Optional agent review</p>
+                <h4 class="evidence-headline">Deep Check with CrewAI</h4>
+                <p class="evidence-summary">Nine specialist agents work together on this story: extraction, dataset &amp; model, claims, official sources, trusted websites, fact-checks, dates, contradictions, and a final editor. SignalLens first collects reports from official government/institution websites, trusted news outlets on different websites, and fact-checkers; copied reports count once. You see <strong>one final answer</strong> — not nine separate agent reports. Model scores are pattern opinions, not evidence, and no result is presented as guaranteed. Deep Check needs CrewAI and a Gemini API key on the server; the normal check does not.</p>
+                <button type="button" class="button button-primary button-small" id="deep-button">Run Deep Check</button>
+                <div id="deep-output" aria-live="polite"></div>
+              </section>
+
+              <section class="deep-box" id="feedback-box" aria-label="Result feedback" hidden>
+                <p class="evidence-kicker">Saved analysis</p>
+                <h4 class="evidence-headline">Was this result right?</h4>
+                <p class="evidence-summary">This check was saved to the server database (metadata and evidence links only, not your full text). If the verdict looks wrong, mark the correct one — it helps improve SignalLens.</p>
+                <div class="example-row" role="group" aria-label="Mark correct verdict">
+                  <button type="button" class="chip" data-feedback="REAL">It is real</button>
+                  <button type="button" class="chip" data-feedback="FAKE">It is fake</button>
+                  <button type="button" class="chip" data-feedback="UNCERTAIN">Not sure</button>
+                </div>
+                <p class="evidence-note" id="feedback-note" aria-live="polite"></p>
+              </section>
+
+              <h4>Words behind this result</h4>
+              <p class="signals-note" id="signals-note">These words from your story pushed the model hardest.</p>
+              <div id="signals-real-wrap">
+                <p class="signals-group-label label-real">Pointing to real</p>
+                <ul class="signals" id="signals-real" dir="auto"></ul>
+              </div>
+              <div id="signals-fake-wrap">
+                <p class="signals-group-label label-fake">Pointing to fake</p>
+                <ul class="signals" id="signals-fake" dir="auto"></ul>
+              </div>
+              <p class="signals-note" id="signals-empty" hidden>No dominant word signals found.</p>
+
+              <div class="warnings" id="warnings"></div>
+
+              <details class="technical-details">
+                <summary>Technical bits</summary>
+                <p>Model: <strong id="model-name">—</strong> · Analysis time: <strong id="processing-time">—</strong> · Risk label: <strong id="risk-level">—</strong></p>
+              </details>
+              <button type="button" class="button button-ghost button-small" id="copy-button">Copy result summary</button>
+            </div>
+          </section>
+        </div>
+
+        <section class="history" id="history-section" hidden>
+          <div class="history-heading">
+            <h3>Recent checks <span>(stored only in this browser, until you clear it)</span></h3>
+            <button type="button" class="text-button" id="clear-history">Clear history</button>
+          </div>
+          <ul class="history-list" id="history-list"></ul>
+        </section>
+
+        <section class="history" id="server-history-section" hidden>
+          <div class="history-heading">
+            <h3>Saved checks <span>(from the server database — metadata only, full text is not stored)</span></h3>
+          </div>
+          <ul class="history-list" id="server-history-list"></ul>
+        </section>
+      </div>
+    </section>
+
+    <!-- ========================= HOW IT WORKS ========================= -->
+    <section class="section section-alt" id="how-it-works">
+      <div class="container">
+        <div class="section-heading">
+          <p class="eyebrow">Behind the scenes</p>
+          <h2>How it works</h2>
+          <p>Nothing fancy. The same cleaning we used while training runs on your story too, so the model sees words the way it learned them.</p>
+        </div>
+        <ol class="steps">
+          <li class="card step">
+            <span class="step-number">01</span>
+            <h3>Clean it up</h3>
+            <p>Links, HTML and punctuation come out. Everything goes to lower case and gets split into words.</p>
+          </li>
+          <li class="card step">
+            <span class="step-number">02</span>
+            <h3>Trim the words</h3>
+            <p>First the script gives the language away. Small filler words are dropped; English words are trimmed to their root, other languages keep their real words.</p>
+          </li>
+          <li class="card step">
+            <span class="step-number">03</span>
+            <h3>Weigh the words</h3>
+            <p>TF-IDF scoring gives rare, telling words more weight than words that show up in every story.</p>
+          </li>
+          <li class="card step">
+            <span class="step-number">04</span>
+            <h3>Call it, then check the evidence</h3>
+            <p>Each language has its own model, chosen by held-out test results. Then the claim's key words are searched live on trusted outlets (Dawn, Geo, ARY, BBC, Reuters…) and fact-checkers (Soch, AFP, Geo…). The two answers stay separate.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- ======================== PERFORMANCE ======================== -->
+    <section class="section" id="performance">
+      <div class="container">
+        <div class="section-heading">
+          <p class="eyebrow">Test results</p>
+          <h2>How well it does</h2>
+          {% if metrics %}
+          <p>
+            Every language was tested the same honest way: part of its labelled
+            stories were held back, the model never saw them in training, and
+            the score below is how it did on those unseen stories. The shipped
+            model was then refit on all of that language's stories.
+          </p>
+          {% endif %}
+        </div>
+
+        {% if metrics %}
+        <div class="card table-card">
+          <table class="metrics-table">
+            <thead>
+              <tr>
+                <th scope="col">Language</th>
+                <th scope="col">Stories learned from</th>
+                <th scope="col">Model picked</th>
+                <th scope="col">Held-out accuracy</th>
+                <th scope="col">F1 score</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for lang in metrics.languages %}
+              <tr>
+                <th scope="row">{{ lang.language }}</th>
+                <td>{{ "{:,}".format(lang.articles_used) }}</td>
+                <td>{{ lang.best_model }}</td>
+                <td>{{ "%.1f"|format(lang.accuracy * 100) }}%</td>
+                <td>{% if lang.current_holdout %}—{% else %}{% for row in lang.models_compared %}{% if row.model == lang.best_model %}{{ "%.1f"|format(row.f1_macro * 100) }}%{% endif %}{% endfor %}{% endif %}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+          <p class="table-note">
+            English was also tested on current news it had never seen:
+            {{ metrics.current_holdout.real_articles }} recent articles from
+            Pakistani outlets and BBC, plus the
+            {{ metrics.current_holdout.fake_claims }} newest verified-false
+            claims from Soch Fact Check. It called
+            {{ "%.1f"|format(metrics.current_holdout.real_accuracy * 100) }}%
+            of the real articles real (the old 2016-only model managed
+            {{ "%.1f"|format(metrics.current_holdout_legacy_only_baseline.real_accuracy * 100) }}%)
+            and {{ "%.1f"|format(metrics.current_holdout.fake_claim_accuracy * 100) }}%
+            of the false claims fake. Those claims are short, so that part is
+            easier than judging a full fake article. Read the Punjabi score
+            with care: its training stories came from a small
+            number of sources, so the test score is likely higher than
+            real-world performance. Punjabi here is Gurmukhi script only.
+            Full reports are saved in <code>reports/</code>; the model card
+            is available at <code>/api/model</code>.
+          </p>
+        </div>
+        {% else %}
+        <div class="alert">Train the model with <code>python -m src.train</code> to populate this section.</div>
+        {% endif %}
+      </div>
+    </section>
+
+    <!-- ======================== LIMITATIONS ======================== -->
+    <section class="section section-alt" id="limitations">
+      <div class="container limitations-grid">
+        <div class="section-heading align-left">
+          <p class="eyebrow">Straight talk</p>
+          <h2>What it cannot do</h2>
+          <p>Better to say this plainly than pretend the tool can do more than it can.</p>
+        </div>
+        <ul class="limitations-list">
+          <li><strong>Style, not truth — plus live evidence.</strong> The model learned how real and fake stories are usually written; a false story written calmly can still pass as real. That is why the result also searches trusted outlets and fact-checkers for the same claim. Matching reports corroborate a story, a debunking fact-check is a strong warning, and "not found" means unverified — none of it is 100% proof.</li>
+          <li><strong>Evidence search limits.</strong> It uses public news indexes (Google/Bing News), so very new, local, or differently worded stories may not match yet, and a similar headline can be about a different detail. Always open the linked reports. Punjabi text is not evidence-searched.</li>
+          <li><strong>Training stories have limits.</strong> English now also learns from recent Pakistani and BBC articles and verified-false claims, but the fake side is mostly older articles and short claims — a full-length fake article written like today's news is still hard. Urdu and Punjabi learned from smaller public datasets.</li>
+          <li><strong>Source name is context, not proof.</strong> For links, SignalLens shows if the site is an established outlet. It does not change the score, and established outlets can still publish errors.</li>
+          <li><strong>Script limits.</strong> Punjabi means Gurmukhi script. Shahmukhi Punjabi, Saraiki and Roman Urdu are not covered yet — Roman Urdu is refused rather than guessed.</li>
+          <li><strong>Speeches are not articles.</strong> A YouTube speech transcript is spoken words; the models learned from written news, so a real speech can read as fake-style. Close calls now say "Uncertain — verify".</li>
+          <li><strong>Short text.</strong> A headline alone does not say much. The app will warn you and mark the result as weaker.</li>
+          <li><strong>Confidence is not a promise.</strong> 90% means the model is fairly sure, not that the story is proven. Check important claims yourself.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p><strong>SignalLens</strong> — a fake news checker built with Python and machine learning</p>
+      <p>Python · Flask · scikit-learn · NLTK · TF-IDF</p>
+    </div>
+  </footer>
+
+  <script type="application/json" id="signallens-examples">{{ examples|tojson }}</script>
+  <script src="{{ url_for('static', filename='js/app.js', v=asset_version) }}" defer></script>
+</body>
+</html>

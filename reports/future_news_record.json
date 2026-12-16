@@ -1,0 +1,10 @@
+{
+  "freeze_date": "2026-12-15",
+  "cases": 0,
+  "correct": 0,
+  "accuracy": null,
+  "by_language": {},
+  "by_category": {},
+  "note": "Frozen future-news set: cases collected after the freeze date and never trained on. Accuracy is null until real sourced cases are added; small sets prove little.",
+  "rows": []
+}

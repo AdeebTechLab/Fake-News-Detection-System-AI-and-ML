@@ -1,0 +1,5 @@
+language,model,accuracy,precision_macro,recall_macro,f1_macro,selected
+Urdu,Logistic Regression,0.8634,0.8636,0.8626,0.863,True
+Urdu,Multinomial Naive Bayes,0.8349,0.8347,0.8353,0.8348,False
+Punjabi (Gurmukhi),Logistic Regression,1.0,1.0,1.0,1.0,True
+Punjabi (Gurmukhi),Multinomial Naive Bayes,1.0,1.0,1.0,1.0,False

@@ -1,0 +1,287 @@
+{
+  "project": "SignalLens \u2014 Fake News Detection",
+  "best_model": "Logistic Regression",
+  "feature_extraction": "TF-IDF (unigrams + bigrams, max 30,000 features)",
+  "preprocessing": "Lowercase, URL/HTML/punctuation removal, tokenisation, English stop-word removal, Porter stemming",
+  "dataset": {
+    "name": "Fake and Real News dataset (public Kaggle/GitHub release, c. 2016) + recent Pakistani/BBC real articles from public RSS feeds + verified-false claim text from Soch Fact Check",
+    "source_url": "https://github.com/joolsa/fake_real_news_dataset",
+    "articles_used": 15895,
+    "class_distribution": {
+      "REAL": 7781,
+      "FAKE": 8114
+    },
+    "legacy_articles": 6306,
+    "current_real_articles": 640,
+    "current_real_by_source": {
+      "Dawn": 109,
+      "Express Tribune": 234,
+      "Business Recorder": 91,
+      "Geo News": 85,
+      "ARY News": 77,
+      "BBC News": 34,
+      "Daily Times": 10
+    },
+    "current_fake_claims": 1065,
+    "current_fake_claims_source": "Soch Fact Check (claim text only)",
+    "current_data_provenance": "data/current_data_provenance.json",
+    "hugging_face": {
+      "source": "Hugging Face GonzaloA/fake_news (train+validation)",
+      "source_url": "https://huggingface.co/datasets/GonzaloA/fake_news",
+      "license": "No licence stated on dataset card; raw data cached locally, not redistributed",
+      "raw_rows_train_validation": 32469,
+      "sample_used": 7884,
+      "sample_real": 3987,
+      "sample_fake": 3897,
+      "sample_weight": 0.15
+    },
+    "current_sample_weights": {
+      "real_article": 2.0,
+      "fake_claim": 0.75
+    }
+  },
+  "evaluation_protocol": "Legacy: stratified 80/20 split, TF-IDF fitted on the training split only. Current news: candidate trained on legacy train split + 75% of current items and scored on the held-out 25% of current real articles (per outlet) and the newest 25% of fake claims (time split); the legacy-only model was scored on the same holdout as a baseline. The shipped model was then refit on all labelled data. Fake-claim holdout items are short claims, not full fake articles, so that score is not comparable to article accuracy.",
+  "train_size": 5044,
+  "test_size": 1262,
+  "vocabulary_size": 30000,
+  "models_compared": [
+    {
+      "model": "Logistic Regression",
+      "accuracy": 0.9358,
+      "precision_macro": 0.9359,
+      "recall_macro": 0.9358,
+      "f1_macro": 0.9358,
+      "confusion_matrix": [
+        [
+          595,
+          36
+        ],
+        [
+          45,
+          586
+        ]
+      ],
+      "classification_report": {
+        "FAKE": {
+          "precision": 0.9296875,
+          "recall": 0.9429477020602218,
+          "f1-score": 0.9362706530291109,
+          "support": 631.0
+        },
+        "REAL": {
+          "precision": 0.9421221864951769,
+          "recall": 0.9286846275752774,
+          "f1-score": 0.9353551476456504,
+          "support": 631.0
+        },
+        "accuracy": 0.9358161648177497,
+        "macro avg": {
+          "precision": 0.9359048432475885,
+          "recall": 0.9358161648177497,
+          "f1-score": 0.9358129003373807,
+          "support": 1262.0
+        },
+        "weighted avg": {
+          "precision": 0.9359048432475884,
+          "recall": 0.9358161648177497,
+          "f1-score": 0.9358129003373805,
+          "support": 1262.0
+        }
+      },
+      "prediction_time_seconds": 0.004,
+      "training_time_seconds": 2.88
+    },
+    {
+      "model": "Multinomial Naive Bayes",
+      "accuracy": 0.9057,
+      "precision_macro": 0.9066,
+      "recall_macro": 0.9057,
+      "f1_macro": 0.9057,
+      "confusion_matrix": [
+        [
+          586,
+          45
+        ],
+        [
+          74,
+          557
+        ]
+      ],
+      "classification_report": {
+        "FAKE": {
+          "precision": 0.8878787878787879,
+          "recall": 0.9286846275752774,
+          "f1-score": 0.9078233927188226,
+          "support": 631.0
+        },
+        "REAL": {
+          "precision": 0.925249169435216,
+          "recall": 0.8827258320126783,
+          "f1-score": 0.9034874290348743,
+          "support": 631.0
+        },
+        "accuracy": 0.9057052297939778,
+        "macro avg": {
+          "precision": 0.9065639786570019,
+          "recall": 0.9057052297939778,
+          "f1-score": 0.9056554108768484,
+          "support": 1262.0
+        },
+        "weighted avg": {
+          "precision": 0.906563978657002,
+          "recall": 0.9057052297939778,
+          "f1-score": 0.9056554108768485,
+          "support": 1262.0
+        }
+      },
+      "prediction_time_seconds": 0.007,
+      "training_time_seconds": 0.18
+    },
+    {
+      "model": "Random Forest",
+      "accuracy": 0.9002,
+      "precision_macro": 0.9015,
+      "recall_macro": 0.9002,
+      "f1_macro": 0.9001,
+      "confusion_matrix": [
+        [
+          586,
+          45
+        ],
+        [
+          81,
+          550
+        ]
+      ],
+      "classification_report": {
+        "FAKE": {
+          "precision": 0.8785607196401799,
+          "recall": 0.9286846275752774,
+          "f1-score": 0.9029275808936826,
+          "support": 631.0
+        },
+        "REAL": {
+          "precision": 0.9243697478991597,
+          "recall": 0.8716323296354992,
+          "f1-score": 0.8972267536704731,
+          "support": 631.0
+        },
+        "accuracy": 0.9001584786053882,
+        "macro avg": {
+          "precision": 0.9014652337696698,
+          "recall": 0.9001584786053882,
+          "f1-score": 0.9000771672820779,
+          "support": 1262.0
+        },
+        "weighted avg": {
+          "precision": 0.9014652337696698,
+          "recall": 0.9001584786053882,
+          "f1-score": 0.9000771672820779,
+          "support": 1262.0
+        }
+      },
+      "prediction_time_seconds": 0.25,
+      "training_time_seconds": 12.83
+    }
+  ],
+  "best_model_holdout_metrics": {
+    "accuracy": 0.9358,
+    "precision_macro": 0.9359,
+    "recall_macro": 0.9358,
+    "f1_macro": 0.9358,
+    "confusion_matrix": [
+      [
+        595,
+        36
+      ],
+      [
+        45,
+        586
+      ]
+    ]
+  },
+  "candidate_legacy_test_accuracy": 0.916,
+  "current_holdout": {
+    "real_articles": 157,
+    "fake_claims": 266,
+    "real_accuracy": 0.9618,
+    "fake_claim_accuracy": 0.9812,
+    "balanced_accuracy": 0.9715,
+    "real_confident_correct_rate": 0.8535,
+    "real_wrong_confident_fake_rate": 0.0191,
+    "fake_confident_correct_rate": 0.9511,
+    "fake_wrong_confident_real_rate": 0.0113,
+    "real_accuracy_by_source": {
+      "ARY News": {
+        "accuracy": 1.0,
+        "articles": 19
+      },
+      "BBC News": {
+        "accuracy": 0.875,
+        "articles": 8
+      },
+      "Business Recorder": {
+        "accuracy": 1.0,
+        "articles": 22
+      },
+      "Daily Times": {
+        "accuracy": 1.0,
+        "articles": 2
+      },
+      "Dawn": {
+        "accuracy": 1.0,
+        "articles": 27
+      },
+      "Express Tribune": {
+        "accuracy": 0.9828,
+        "articles": 58
+      },
+      "Geo News": {
+        "accuracy": 0.8095,
+        "articles": 21
+      }
+    }
+  },
+  "current_holdout_legacy_only_baseline": {
+    "real_articles": 157,
+    "fake_claims": 266,
+    "real_accuracy": 0.2102,
+    "fake_claim_accuracy": 0.9699,
+    "balanced_accuracy": 0.5901,
+    "real_confident_correct_rate": 0.0764,
+    "real_wrong_confident_fake_rate": 0.5605,
+    "fake_confident_correct_rate": 0.8985,
+    "fake_wrong_confident_real_rate": 0.0075,
+    "real_accuracy_by_source": {
+      "ARY News": {
+        "accuracy": 0.1053,
+        "articles": 19
+      },
+      "BBC News": {
+        "accuracy": 0.25,
+        "articles": 8
+      },
+      "Business Recorder": {
+        "accuracy": 0.3182,
+        "articles": 22
+      },
+      "Daily Times": {
+        "accuracy": 0.0,
+        "articles": 2
+      },
+      "Dawn": {
+        "accuracy": 0.2593,
+        "articles": 27
+      },
+      "Express Tribune": {
+        "accuracy": 0.1897,
+        "articles": 58
+      },
+      "Geo News": {
+        "accuracy": 0.1905,
+        "articles": 21
+      }
+    }
+  },
+  "trained_at_utc": "2026-12-15T14:09:43+00:00"
+}

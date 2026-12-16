@@ -1,0 +1,19 @@
+{
+  "case_template_do_not_count": {
+    "category": "genuine_current_news",
+    "collected_at": "2027-01-02",
+    "expected_verdict": "REAL",
+    "headline": "Copy the real headline here",
+    "id": "en-2027-01-01-example",
+    "label_source": "Who says so, e.g. publisher article or Soch Fact Check verdict",
+    "language": "en",
+    "published_at": "2027-01-01",
+    "publisher": "Publisher name",
+    "source_url": "https://real-publisher-link-here",
+    "text": "Copy the real article or claim text here",
+    "used_for_training": false
+  },
+  "cases": [],
+  "freeze_date": "2026-12-15",
+  "note": "Frozen future-news test set. Add ONLY real cases published after the freeze date, with a real source_url, publisher, publication date, and an expected_verdict taken from the publisher or a fact-checker. Never invent a case, a link, or a label. Never train on these cases; if one is ever used for training, remove it here first. Run: python -m src.future_news."
+}

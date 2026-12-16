@@ -1,0 +1,354 @@
+{
+  "generated_at_utc": "2026-12-15T18:10:00+00:00",
+  "method": "Candidate models retrained with the training recipe and scored only on unseen holdouts (legacy test split, current-news holdout, per-language stratified split). Brier: lower is better (0.25 = always 50%). ECE: weighted |predicted - observed| across 10 probability bins; lower is better. Calibration is measured, not applied: shipped probabilities are unchanged in this phase.",
+  "english": {
+    "status": "measured",
+    "model": "Logistic Regression candidate (same recipe as training; shipped model is refit on all data and is NOT scored on its own training data here)",
+    "legacy_test": {
+      "samples": 1262,
+      "real_samples": 631,
+      "fake_samples": 631,
+      "accuracy_at_0_5": 0.916,
+      "mean_confidence": 0.8585,
+      "brier_score": 0.0664,
+      "expected_calibration_error": 0.0625,
+      "log_loss": 0.2323,
+      "bins": 10,
+      "reliability_table": [
+        {
+          "bin_low": 0.0,
+          "bin_high": 0.1,
+          "count": 324,
+          "mean_predicted_real_probability": 0.0422,
+          "observed_real_rate": 0.0062
+        },
+        {
+          "bin_low": 0.1,
+          "bin_high": 0.2,
+          "count": 135,
+          "mean_predicted_real_probability": 0.1434,
+          "observed_real_rate": 0.0444
+        },
+        {
+          "bin_low": 0.2,
+          "bin_high": 0.3,
+          "count": 72,
+          "mean_predicted_real_probability": 0.2472,
+          "observed_real_rate": 0.1667
+        },
+        {
+          "bin_low": 0.3,
+          "bin_high": 0.4,
+          "count": 51,
+          "mean_predicted_real_probability": 0.3489,
+          "observed_real_rate": 0.1569
+        },
+        {
+          "bin_low": 0.4,
+          "bin_high": 0.5,
+          "count": 47,
+          "mean_predicted_real_probability": 0.4445,
+          "observed_real_rate": 0.5106
+        },
+        {
+          "bin_low": 0.5,
+          "bin_high": 0.6,
+          "count": 51,
+          "mean_predicted_real_probability": 0.5482,
+          "observed_real_rate": 0.5882
+        },
+        {
+          "bin_low": 0.6,
+          "bin_high": 0.7,
+          "count": 52,
+          "mean_predicted_real_probability": 0.6547,
+          "observed_real_rate": 0.75
+        },
+        {
+          "bin_low": 0.7,
+          "bin_high": 0.8,
+          "count": 80,
+          "mean_predicted_real_probability": 0.7518,
+          "observed_real_rate": 0.9125
+        },
+        {
+          "bin_low": 0.8,
+          "bin_high": 0.9,
+          "count": 108,
+          "mean_predicted_real_probability": 0.8541,
+          "observed_real_rate": 0.8981
+        },
+        {
+          "bin_low": 0.9,
+          "bin_high": 1.0,
+          "count": 342,
+          "mean_predicted_real_probability": 0.9635,
+          "observed_real_rate": 0.9942
+        }
+      ]
+    },
+    "current_holdout": {
+      "samples": 423,
+      "real_samples": 157,
+      "fake_samples": 266,
+      "accuracy_at_0_5": 0.974,
+      "mean_confidence": 0.8847,
+      "brier_score": 0.0365,
+      "expected_calibration_error": 0.0893,
+      "log_loss": 0.1564,
+      "bins": 10,
+      "reliability_table": [
+        {
+          "bin_low": 0.0,
+          "bin_high": 0.1,
+          "count": 165,
+          "mean_predicted_real_probability": 0.0341,
+          "observed_real_rate": 0.0
+        },
+        {
+          "bin_low": 0.1,
+          "bin_high": 0.2,
+          "count": 60,
+          "mean_predicted_real_probability": 0.1428,
+          "observed_real_rate": 0.0167
+        },
+        {
+          "bin_low": 0.2,
+          "bin_high": 0.3,
+          "count": 22,
+          "mean_predicted_real_probability": 0.2353,
+          "observed_real_rate": 0.0455
+        },
+        {
+          "bin_low": 0.3,
+          "bin_high": 0.4,
+          "count": 17,
+          "mean_predicted_real_probability": 0.3448,
+          "observed_real_rate": 0.1765
+        },
+        {
+          "bin_low": 0.4,
+          "bin_high": 0.5,
+          "count": 3,
+          "mean_predicted_real_probability": 0.4374,
+          "observed_real_rate": 0.3333
+        },
+        {
+          "bin_low": 0.5,
+          "bin_high": 0.6,
+          "count": 10,
+          "mean_predicted_real_probability": 0.561,
+          "observed_real_rate": 0.9
+        },
+        {
+          "bin_low": 0.6,
+          "bin_high": 0.7,
+          "count": 15,
+          "mean_predicted_real_probability": 0.6465,
+          "observed_real_rate": 0.9333
+        },
+        {
+          "bin_low": 0.7,
+          "bin_high": 0.8,
+          "count": 14,
+          "mean_predicted_real_probability": 0.7443,
+          "observed_real_rate": 0.8571
+        },
+        {
+          "bin_low": 0.8,
+          "bin_high": 0.9,
+          "count": 37,
+          "mean_predicted_real_probability": 0.8548,
+          "observed_real_rate": 1.0
+        },
+        {
+          "bin_low": 0.9,
+          "bin_high": 1.0,
+          "count": 80,
+          "mean_predicted_real_probability": 0.9554,
+          "observed_real_rate": 0.9875
+        }
+      ]
+    },
+    "current_holdout_composition": {
+      "real_articles": 157,
+      "fake_claims": 266,
+      "note": "Fake side is short verified-false claims, not full fake articles, so this calibration is easier than judging full-length fake stories."
+    }
+  },
+  "urdu": {
+    "status": "measured",
+    "model": "Logistic Regression candidate (same recipe as training)",
+    "held_out": {
+      "samples": 1720,
+      "real_samples": 897,
+      "fake_samples": 823,
+      "accuracy_at_0_5": 0.8634,
+      "mean_confidence": 0.7967,
+      "brier_score": 0.1026,
+      "expected_calibration_error": 0.0711,
+      "log_loss": 0.3412,
+      "bins": 10,
+      "reliability_table": [
+        {
+          "bin_low": 0.0,
+          "bin_high": 0.1,
+          "count": 288,
+          "mean_predicted_real_probability": 0.0416,
+          "observed_real_rate": 0.0139
+        },
+        {
+          "bin_low": 0.1,
+          "bin_high": 0.2,
+          "count": 173,
+          "mean_predicted_real_probability": 0.1444,
+          "observed_real_rate": 0.052
+        },
+        {
+          "bin_low": 0.2,
+          "bin_high": 0.3,
+          "count": 130,
+          "mean_predicted_real_probability": 0.2483,
+          "observed_real_rate": 0.1385
+        },
+        {
+          "bin_low": 0.3,
+          "bin_high": 0.4,
+          "count": 105,
+          "mean_predicted_real_probability": 0.3515,
+          "observed_real_rate": 0.2286
+        },
+        {
+          "bin_low": 0.4,
+          "bin_high": 0.5,
+          "count": 106,
+          "mean_predicted_real_probability": 0.4554,
+          "observed_real_rate": 0.4906
+        },
+        {
+          "bin_low": 0.5,
+          "bin_high": 0.6,
+          "count": 116,
+          "mean_predicted_real_probability": 0.5536,
+          "observed_real_rate": 0.569
+        },
+        {
+          "bin_low": 0.6,
+          "bin_high": 0.7,
+          "count": 138,
+          "mean_predicted_real_probability": 0.6507,
+          "observed_real_rate": 0.7464
+        },
+        {
+          "bin_low": 0.7,
+          "bin_high": 0.8,
+          "count": 182,
+          "mean_predicted_real_probability": 0.7536,
+          "observed_real_rate": 0.8791
+        },
+        {
+          "bin_low": 0.8,
+          "bin_high": 0.9,
+          "count": 256,
+          "mean_predicted_real_probability": 0.8548,
+          "observed_real_rate": 0.9375
+        },
+        {
+          "bin_low": 0.9,
+          "bin_high": 1.0,
+          "count": 226,
+          "mean_predicted_real_probability": 0.941,
+          "observed_real_rate": 0.9779
+        }
+      ]
+    }
+  },
+  "punjabi": {
+    "status": "measured",
+    "model": "Logistic Regression candidate (same recipe as training)",
+    "held_out": {
+      "samples": 227,
+      "real_samples": 141,
+      "fake_samples": 86,
+      "accuracy_at_0_5": 1.0,
+      "mean_confidence": 0.9522,
+      "brier_score": 0.0039,
+      "expected_calibration_error": 0.0478,
+      "log_loss": 0.05,
+      "bins": 10,
+      "reliability_table": [
+        {
+          "bin_low": 0.0,
+          "bin_high": 0.1,
+          "count": 77,
+          "mean_predicted_real_probability": 0.0379,
+          "observed_real_rate": 0.0
+        },
+        {
+          "bin_low": 0.1,
+          "bin_high": 0.2,
+          "count": 8,
+          "mean_predicted_real_probability": 0.1411,
+          "observed_real_rate": 0.0
+        },
+        {
+          "bin_low": 0.2,
+          "bin_high": 0.3,
+          "count": 1,
+          "mean_predicted_real_probability": 0.2836,
+          "observed_real_rate": 0.0
+        },
+        {
+          "bin_low": 0.3,
+          "bin_high": 0.4,
+          "count": 0,
+          "mean_predicted_real_probability": null,
+          "observed_real_rate": null
+        },
+        {
+          "bin_low": 0.4,
+          "bin_high": 0.5,
+          "count": 0,
+          "mean_predicted_real_probability": null,
+          "observed_real_rate": null
+        },
+        {
+          "bin_low": 0.5,
+          "bin_high": 0.6,
+          "count": 0,
+          "mean_predicted_real_probability": null,
+          "observed_real_rate": null
+        },
+        {
+          "bin_low": 0.6,
+          "bin_high": 0.7,
+          "count": 1,
+          "mean_predicted_real_probability": 0.6865,
+          "observed_real_rate": 1.0
+        },
+        {
+          "bin_low": 0.7,
+          "bin_high": 0.8,
+          "count": 1,
+          "mean_predicted_real_probability": 0.7354,
+          "observed_real_rate": 1.0
+        },
+        {
+          "bin_low": 0.8,
+          "bin_high": 0.9,
+          "count": 3,
+          "mean_predicted_real_probability": 0.89,
+          "observed_real_rate": 1.0
+        },
+        {
+          "bin_low": 0.9,
+          "bin_high": 1.0,
+          "count": 136,
+          "mean_predicted_real_probability": 0.9587,
+          "observed_real_rate": 1.0
+        }
+      ]
+    },
+    "warning": "Punjabi (Gurmukhi) data is small and source-mismatched (BBC articles vs fact-check claims); near-perfect scores here are a dataset shortcut, not real-world calibration."
+  }
+}

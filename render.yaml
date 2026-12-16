@@ -1,0 +1,25 @@
+# Optional one-click deployment on Render (free web service).
+# The trained model files in models/ are used as-is; no training runs
+# during deployment, so the service starts quickly.
+# MongoDB/Gemini are optional: leave the sync:false values empty and
+# Fast Check still works; fill them in the Render dashboard to enable
+# saved history / Deep Check. Never commit real values here.
+services:
+  - type: web
+    name: signallens-fake-news-detector
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 2 --timeout 120
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.3"
+      - key: MONGODB_URI
+        sync: false
+      - key: MONGODB_DATABASE
+        value: signallens_db
+      - key: GEMINI_API_KEY
+        sync: false
+      # Render terminates TLS in front of the app: trust its forwarded
+      # IP/proto so per-IP rate limits and HSTS work per visitor.
+      - key: SIGNALLENS_TRUST_PROXY
+        value: "1"

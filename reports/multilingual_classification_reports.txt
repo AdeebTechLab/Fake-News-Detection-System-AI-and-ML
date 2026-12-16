@@ -1,0 +1,60 @@
+=== Urdu — Logistic Regression (held-out) ===
+{
+  "FAKE": {
+    "precision": 0.8665835411471322,
+    "recall": 0.8444714459295262,
+    "f1-score": 0.8553846153846154,
+    "support": 823.0
+  },
+  "REAL": {
+    "precision": 0.8605664488017429,
+    "recall": 0.8807134894091416,
+    "f1-score": 0.8705234159779615,
+    "support": 897.0
+  },
+  "accuracy": 0.8633720930232558,
+  "macro avg": {
+    "precision": 0.8635749949744376,
+    "recall": 0.862592467669334,
+    "f1-score": 0.8629540156812885,
+    "support": 1720.0
+  },
+  "weighted avg": {
+    "precision": 0.8634455575228217,
+    "recall": 0.8633720930232558,
+    "f1-score": 0.8632796759266105,
+    "support": 1720.0
+  }
+}
+Confusion matrix [FAKE, REAL]: [[695, 128], [107, 790]]
+
+
+=== Punjabi (Gurmukhi) — Logistic Regression (held-out) ===
+{
+  "FAKE": {
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1-score": 1.0,
+    "support": 86.0
+  },
+  "REAL": {
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1-score": 1.0,
+    "support": 141.0
+  },
+  "accuracy": 1.0,
+  "macro avg": {
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1-score": 1.0,
+    "support": 227.0
+  },
+  "weighted avg": {
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1-score": 1.0,
+    "support": 227.0
+  }
+}
+Confusion matrix [FAKE, REAL]: [[86, 0], [0, 141]]

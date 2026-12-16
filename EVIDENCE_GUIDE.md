@@ -1,0 +1,66 @@
+# SignalLens live evidence check — simple guide
+
+SignalLens now gives **two separate answers** for every story:
+
+1. **Writing-style verdict** (the ML model) — does the writing look like
+   real reporting or fake news? English model test score: **97.2%**.
+2. **Live evidence check** (new) — SignalLens searches the internet
+   live for the same story on trusted outlets and fact-checkers.
+
+Neither answer is proof. **No model or dataset can give 100% on new
+news.** Together, the two answers are much stronger than one alone.
+
+## What the evidence check does
+
+- Takes the important names, places and numbers from your story.
+- Searches **Google News** (Bing News if Google does not answer).
+  No API key, no account, nothing to install.
+- Looks **first on official government/institution websites**
+  (for example Press Information Department, State Bank of Pakistan,
+  Election Commission, Pakistan Meteorological Department, NDMA,
+  HEC, and other `.gov.pk` websites) when they are relevant.
+- Looks on trusted outlets on different websites: Dawn, Geo News,
+  ARY News, Express Tribune, Business Recorder, BBC, Reuters,
+  Associated Press, Al Jazeera, etc.
+- Looks on fact-checkers: Soch Fact Check, AFP Fact Check,
+  Geo Fact Check, Reuters Fact Check, AP Fact Check.
+- The same report copied on several websites is shown once and
+  counted once — five copies are not five confirmations. The
+  official version is the one kept.
+- Shows linked cards grouped as **Official sources**,
+  **Fact-checks found** and **Trusted news outlets**, each with
+  publisher, source type, website and date, so you can open and
+  read the reports yourself.
+
+## How to read the evidence answer
+
+| Evidence headline | Meaning |
+|---|---|
+| Supported by official and trusted sources / Supported by trusted outlets | Same story found from 2+ independent sources on different websites (copies counted once). Good sign, still open one and read. |
+| Found on an official source | One official report. Good sign, not final proof — one source alone never is. |
+| Found on one trusted outlet | One trusted report. Good sign, not proof. |
+| Fact-check found — claim appears debunked | A fact-checker says this claim is false/misleading. Open it first. Do not share. |
+| Mixed evidence | A debunk exists AND trusted outlets report something similar. Read the fact-check first; the reports may be about a different detail. |
+| No matching report found | Unverified. It may be new, local, or worded differently. Not proof of fake — but do not share yet. |
+| Evidence search unavailable | Internet search did not answer. The writing-style result still stands. Check a trusted outlet yourself. |
+| Evidence not searched for Punjabi | Punjabi text gets the writing-style result only. |
+
+## Honest limits
+
+- Very new news may not be in the search index yet.
+- A similar headline can be about a different detail — always open it.
+- YouTube speeches are searched by video title + key spoken words;
+  speech claims match less exactly than written articles.
+- Only the claim's key words are sent to the search. Your full text
+  is not saved.
+
+## Switch it off (optional)
+
+Evidence search is on by default. To turn it off, set before running:
+
+```powershell
+$env:SIGNALLENS_EVIDENCE = "0"
+python app.py
+```
+
+API users can skip it per request with `"evidence": false`.

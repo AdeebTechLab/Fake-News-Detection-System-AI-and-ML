@@ -1,0 +1,7 @@
+# OPTIONAL: CrewAI Deep Check only. The normal SignalLens check does
+# not need this file, an API key, or CrewAI at all.
+#
+# CrewAI supports Python 3.10-3.13. It does NOT install on Python 3.14
+# yet, so use a Python 3.12 or 3.13 virtual environment for Deep Check.
+# The [google-genai] extra is CrewAI's native Gemini integration.
+crewai[google-genai]==1.15.51

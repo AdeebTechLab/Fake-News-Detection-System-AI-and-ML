@@ -1,0 +1,9 @@
+case_id,language,category,input_type,expected_verdict,prediction,verdict,confidence_percent,reliability,headline_signal_count,headline_signals,published_at,age_days,old_news_warning,evidence_state,evidence_sources,source_url,correct
+en-real-style-article,en,genuine_style_article,short_article,REAL,REAL,Real News,96.1,Medium,0,,,,False,not_searched,,,True
+en-fake-style-article,en,verified_false_style_article,short_article,FAKE,FAKE,Fake News,96.3,Medium,2,sensational_language;excessive_exclamation,,,False,not_searched,,,True
+en-short-headline,en,short_headline,headline_only,ANY,FAKE,Fake News,71.6,Low,0,,,,False,not_searched,,,
+en-misleading-headline,en,misleading_headline,short_article,ANY,REAL,Real News,93.2,Medium,4,sensational_language;excessive_exclamation;absolute_claim;headline_body_mismatch,,,False,not_searched,,,
+en-old-as-breaking,en,old_news_as_breaking,short_article,ANY,REAL,Real News,87.0,Medium,0,,2024-01-15,1065,True,not_searched,,,
+ur-real-style-article,ur,genuine_style_article,short_article,REAL,REAL,Real News,87.2,Medium,0,,,,False,not_searched,,,True
+ur-fake-style-article,ur,verified_false_style_article,short_article,FAKE,FAKE,Fake News,89.1,Medium,2,sensational_language;excessive_exclamation,,,False,not_searched,,,True
+ur-short-headline,ur,short_headline,headline_only,ANY,REAL,Uncertain — verify,57.6,Low,0,,,,False,not_searched,,,

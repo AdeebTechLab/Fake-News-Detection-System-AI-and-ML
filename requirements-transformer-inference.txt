@@ -1,0 +1,12 @@
+# OPTIONAL local transformer second opinion only (Deep Check context).
+# Do NOT install into the normal SignalLens / Render environment.
+# Install torch separately for your platform first, e.g. CPU build:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+# then: pip install -r requirements-transformer-inference.txt
+# Weights are never downloaded by SignalLens: place the trained
+# Colab output folder locally (see TRANSFORMER_GUIDE.md).
+# Pinned together: sentencepiece 0.2.3 needs protobuf>=7.36.1 gencode
+# runtime; 0.2.2 works with protobuf 6.33.6 (Colab/local).
+transformers==4.57.6
+sentencepiece==0.2.2
+protobuf==6.33.6

@@ -1,0 +1,28 @@
+{
+  "english_hugging_face": {
+    "dataset": "GonzaloA/fake_news",
+    "url": "https://huggingface.co/datasets/GonzaloA/fake_news",
+    "license": "none stated on card; raw not redistributed",
+    "files": [
+      "train.csv",
+      "evaluation.csv",
+      "test.csv (unused for training)"
+    ],
+    "train_validation_rows": 32469,
+    "sample_used": 7884,
+    "weight": 0.15
+  },
+  "urdu_hook_and_bait": {
+    "dataset": "Hook and Bait Urdu",
+    "url": "https://github.com/Sheetal83/Hook-and-Bait-Urdu",
+    "raw_rows": 78409,
+    "after_dedupe_no_ax_overlap": 68588,
+    "decision": "evaluated, not shipped: frozen Ax holdout 86.3% base vs 86.0% best Hook candidate"
+  },
+  "urdu_hf_small": {
+    "dataset": "community-datasets/urdu_fake_news",
+    "url": "https://huggingface.co/datasets/community-datasets/urdu_fake_news",
+    "rows": 900,
+    "decision": "downloaded to data/raw/hf; smaller than Ax-to-Grind, not trained on"
+  }
+}

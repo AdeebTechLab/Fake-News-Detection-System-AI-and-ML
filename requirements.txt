@@ -1,0 +1,14 @@
+# SignalLens runtime dependencies (versions the saved model was built with;
+# scikit-learn pickle files should be loaded with a matching version).
+Flask==3.1.3
+gunicorn==27.0.1
+joblib==1.6.0
+nltk==3.10.4
+numpy==2.5.5
+pandas==2.3.3
+scikit-learn==1.10.0
+scipy==1.18.1
+yt-dlp==2026.12.6
+# Optional MongoDB persistence (app runs without it; see MONGODB_GUIDE.md).
+# Range pin so Python 3.14 (normal check) and 3.12 (CrewAI) both install.
+pymongo>=4.10,<5.0

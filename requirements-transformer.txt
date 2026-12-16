@@ -1,0 +1,13 @@
+# OPTIONAL transformer experiment only. Do not install these into the
+# normal SignalLens environment or Render service. Use Google Colab GPU
+# or a separate Python 3.11/3.12 environment.
+# In Colab, torch is normally preinstalled; install the rest only.
+transformers==4.57.6
+# Pinned: sentencepiece 0.2.3 protobuf gencode 7.36.1 breaks on
+# Colab protobuf runtime 6.33.6; 0.2.2 imports cleanly with it.
+sentencepiece==0.2.2
+protobuf==6.33.6
+datasets>=2.20,<4.0
+accelerate>=0.33,<2.0
+scikit-learn>=1.5,<2.0
+pandas>=2.2,<3.0
