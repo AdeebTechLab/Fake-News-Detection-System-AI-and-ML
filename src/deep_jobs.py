@@ -1,6 +1,6 @@
 """In-memory background jobs for CrewAI Deep Check.
 
-The nine-agent run can take longer than a normal web request should
+The twelve-agent run can take longer than a normal web request should
 stay open.  The browser starts a job, receives an unguessable job id,
 and polls for the one final answer.  Status is honest: queued,
 running, completed, or failed.  There is no invented per-agent

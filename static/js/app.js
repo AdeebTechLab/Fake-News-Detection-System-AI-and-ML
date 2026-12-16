@@ -592,7 +592,7 @@ form.addEventListener("submit", async (event) => {
 
 /* ---------------- ML + CrewAI together (one click) ----------------
    One panel, five visible steps: TF-IDF ML, transformer status,
-   live evidence/claims, CrewAI 9 agents/provider, one final answer.
+   live evidence/claims, CrewAI 12 agents/provider, one final answer.
    Failure still renders ML + evidence with the exact CrewAI blocker. */
 const DEEP_SOURCE_GROUPS = [
   ["official", "Official sources"],
@@ -603,6 +603,8 @@ const DEEP_SOURCE_TYPE_LABELS = {
   "official": "Official source",
   "fact-check": "Fact-checker",
   "trusted news": "Trusted news outlet",
+  "reference": "Reference/background",
+  "library": "Library/catalogue",
 };
 
 function deepEl(tag, className, text) {
@@ -687,11 +689,12 @@ function renderCombinedPanel(output, data) {
     `Claims: ${claims.status || "UNVERIFIED"} (${claims.checked_count ?? 0} checked)`,
     evidence.note || "Missing evidence stays UNVERIFIED, never fake.",
   ]));
-  grid.appendChild(combinedCard("4. CrewAI 9 agents", crewai.status || "blocked", [
+  grid.appendChild(combinedCard("4. CrewAI 12 agents", crewai.status || "blocked", [
     crewai.provider_label
       ? `Completed by ${crewai.provider_label}${crewai.provider_model ? ` (${crewai.provider_model})` : ""}${crewai.fallback_used ? " after fallback" : ""}`
       : (crewai.message || data.error || "CrewAI did not run"),
-    `${crewai.agent_count || 9} agents · Gemini first, Groq fallback`,
+    `${crewai.agent_count || 12} agents · Gemini first, Groq fallback`,
+    "Includes Knowledge Sources Agent: Wikipedia · IMF · Pakpedia · Urdu Wikipedia · HEC National Digital Library · UrduPoint · ELIB.PK",
     ...(crewai.setup || []),
   ]));
   panel.appendChild(grid);
@@ -809,6 +812,48 @@ function renderDeepFinalAnswer(output, data, combinedMode = false) {
   });
 
   {
+    const background = answer.background_information ||
+      (data.combined || {}).knowledge_sources || {};
+    card.appendChild(deepEl("h6", "deep-final-subtitle",
+                            "Background information"));
+    card.appendChild(deepEl("p", "deep-final-note",
+      screenSafe(background.message) ||
+      "Knowledge Sources Agent background was unavailable."));
+    const bgItems = background.items || [];
+    if (bgItems.length) {
+      const list = deepEl("ul", "evidence-list background-list");
+      bgItems.forEach((item) => {
+        const li = deepEl("li", "evidence-item background-item");
+        const link = deepEl("a", "",
+          screenSafe(item.title) || item.url);
+        link.href = item.url; link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        const meta = deepEl("p", "evidence-meta", [
+          screenSafe(item.source || item.publisher),
+          DEEP_SOURCE_TYPE_LABELS[item.source_type] ||
+            screenSafe(item.source_type),
+          screenSafe(item.domain),
+          item.published ? String(item.published).slice(0, 25) : "",
+          item.background_only ? "background only — not proof alone" : "",
+        ].filter(Boolean).join(" · "));
+        li.append(link, meta);
+        if (item.extract) {
+          const extract = deepEl("p", "background-extract",
+                                 screenSafe(item.extract));
+          extract.dir = "auto";
+          li.appendChild(extract);
+        }
+        if (item.classification_note) li.appendChild(deepEl(
+          "p", "deep-final-note", screenSafe(item.classification_note)));
+        list.appendChild(li);
+      });
+      card.appendChild(list);
+    }
+    if (background.note) card.appendChild(deepEl(
+      "p", "deep-final-note", screenSafe(background.note)));
+  }
+
+  {
     const scores = answer.model_scores || {};
     const combinedMl = (data.combined || {}).ml || {};
     const combinedTrans = (data.combined || {}).transformer || {};
@@ -856,7 +901,7 @@ async function runCombinedTogether(payload, button) {
   const waiting = deepEl("div", "deep-waiting");
   waiting.setAttribute("role", "status");
   waiting.appendChild(deepEl("p", "",
-    "Working together in one flow: 1 TF-IDF ML model → 2 transformer second opinion → 3 live evidence/claims → 4 CrewAI 9 agents (Gemini first, Groq fallback) → 5 one final answer."));
+    "Working together in one flow: 1 TF-IDF ML model → 2 transformer second opinion → 3 live evidence/claims → 4 CrewAI 12 agents (Gemini first, Groq fallback) → 5 one final answer."));
   output.appendChild(waiting);
   box.scrollIntoView({ behavior: "smooth", block: "nearest" });
 

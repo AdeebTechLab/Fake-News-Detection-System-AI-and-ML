@@ -31,7 +31,7 @@ Built with **Python, Flask, scikit-learn, NLTK, Pandas and TF-IDF**.
 | Held-out accuracy | **96.2%** on 157 unseen current real articles; **98.1%** on 266 newest verified-false claims; 91.6% on the legacy test split |
 | Frontend / backend | Flask + HTML/CSS/JavaScript (no build step) |
 | Live evidence | Official government/institution websites first, then trusted outlets on different websites + fact-checkers (Google/Bing News RSS, no API key); copied reports deduplicated and counted once; reported separately from the ML verdict |
-| CrewAI Deep Check (optional) | Nine specialist agents (extraction, dataset & model, claims, official sources, trusted websites, fact-checks, dates, contradictions, final editor) work together and produce **one final answer**; needs CrewAI + Gemini and/or Groq key (Gemini first, Groq fallback), normal check needs neither |
+| CrewAI Deep Check (optional) | Twelve specialist agents (extraction, dataset & model, claims, official sources, trusted websites, fact-checks, dates, contradictions, knowledge sources — Wikipedia, IMF, Pakpedia, Urdu Wikipedia, HEC National Digital Library, UrduPoint, ELIB.PK background — final editor) work together and produce **one final answer**; needs CrewAI + Gemini and/or Groq key (Gemini first, Groq fallback), normal check needs neither |
 | MongoDB history (optional) | Saved analyses/predictions/evidence/feedback via PyMongo; app runs without it, full text not stored by default |
 | Phase 1 English/Urdu | Publisher/publication-date extraction, old-news-as-breaking warning, short headline/social handling, misleading-headline signals, English/Urdu real-world test record (`PHASE1_GUIDE.md`) |
 | Phase 2 stabilisation | Per-IP Fast Check rate limits (429 + Retry-After), strict CSP/security headers, structured content-free logging, strict input typing, calibration measurement (Brier/ECE) and a frozen future-news test scaffold (`PHASE2_GUIDE.md`) |
@@ -565,7 +565,7 @@ Check" first collects external reports — official
 government/institution websites preferred, then trusted news
 outlets on different websites, then fact-checkers — deduplicates
 copied/syndicated reports so they count once, and sends the claim
-excerpt plus those retrieved links to nine specialist CrewAI agents
+excerpt plus those retrieved links to twelve specialist CrewAI agents
 with different jobs: News Extraction, Dataset and Model (selects
 the correct language dataset/model record from the shipped metrics
 files and reports TF-IDF + transformer pattern scores exactly as
@@ -595,7 +595,7 @@ invalid/unavailable model, or empty/invalid crew output, Groq
 reruns the crew sequentially (never in parallel) and the one final
 answer names the completing provider. Either provider can run
 alone. The browser starts a background job and polls honest
-queued/running/completed/failed status, so a long nine-agent run
+queued/running/completed/failed status, so a long twelve-agent run
 does not die at a normal request timeout. Without CrewAI or both
 keys, the app runs normally and Deep Check returns setup steps.
 Punjabi Deep

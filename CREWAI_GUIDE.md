@@ -3,7 +3,7 @@
 Deep Check is **optional**. Normal SignalLens (Check News + live
 evidence search) works with no API key and no CrewAI.
 
-Deep Check adds **nine specialist CrewAI agents with different
+Deep Check adds **twelve specialist CrewAI agents with different
 jobs** that work together on the claims and the source links
 SignalLens already collected from external websites:
 
@@ -27,7 +27,22 @@ SignalLens already collected from external websites:
    event presented as new is OUT OF CONTEXT.
 8. **Contradiction and Mixed Evidence Agent** — compares
    supporting vs contradicting evidence claim by claim.
-9. **Final Editor Agent** — writes the single final answer.
+9. **Knowledge Sources Agent** — background information collected
+   before the agents run from Wikipedia, IMF, Pakpedia, Urdu
+   Wikipedia, HEC National Digital Library, UrduPoint and ELIB.PK.
+   IMF/HEC are official and UrduPoint is a news outlet;
+   Wikipedia/Urdu Wikipedia/Pakpedia are reference and ELIB.PK is
+   a library catalogue, so reference/library items are context
+   only and never decide a current claim alone. HEC NDL / ELIB.PK
+   items are public catalogue/metadata links only.
+10. **Source Independence Agent** — different websites/publishers,
+    copied reports count once, one source is never final proof.
+11. **Devil's Advocate Cross-Check Agent** — argues against the
+    leading verdict from retrieved evidence only; weak proof stays
+    UNVERIFIED or PARTLY SUPPORTED. This strengthens correctness
+    honestly — no system can promise a perfect or 100% answer.
+12. **Final Editor Agent** — writes the single final answer,
+    including a **Background information** section.
 
 Before the agents run, SignalLens collects external reports in
 this order: **official government/institution websites first**
@@ -41,7 +56,7 @@ Express News, Daily Jang, BOL News, BBC, Reuters, AP, Al Jazeera,
 report copied across websites is deduplicated and counted once,
 with the official version kept.
 
-**You see one final answer only** — never nine separate agent
+**You see one final answer only** — never twelve separate agent
 reports, and no repeated sections. The final answer card shows,
 once each: the verdict, a simple reason, a short claim-by-claim
 table, the sources used grouped as Official sources /
@@ -88,7 +103,7 @@ News text / link
      (copied reports deduplicated, counted once)
   -> Claim-by-claim check (strict editor statuses)
   -> Transformer second opinion (ONLY if trained folder placed locally)
-  -> Nine specialist CrewAI agents work together internally
+  -> Twelve specialist CrewAI agents work together internally
   -> ONE final answer card (verdict, reason, claim table,
      grouped sources, pattern scores)
 ```
@@ -122,7 +137,7 @@ Normal SignalLens still runs on 3.14.
 Deep Check provider order is **Gemini first, Groq fallback**. If
 Gemini does not respond, times out, hits quota, returns a
 network/server error, uses an invalid/unavailable model, or
-returns empty/invalid crew output, Groq reruns the nine-agent crew
+returns empty/invalid crew output, Groq reruns the ten-agent crew
 next. They never run in parallel, and you still see one final
 answer naming the provider that completed it. Either key can be
 used alone: Gemini missing means Groq runs directly; Groq missing
@@ -211,7 +226,7 @@ If both are set, the PowerShell value wins for that run.
    can be blocked by YouTube and confuse the test). Model score
    should read **97.2%** and the Live evidence check box should
    appear.
-3. Click **Run Deep Check**. Nine agents work together; this
+3. Click **Run Deep Check**. Twelve agents work together; this
    usually takes under two minutes. Keep the page open.
 4. Read the **one final answer**: verdict, reason, claim table,
    grouped official/fact-check/trusted sources and pattern
@@ -224,9 +239,9 @@ under `deep_check` you should see `"available": true`,
 
 ## Limits — read honestly
 
-- **Quota/cost:** every Deep Check is nine LLM agent turns. Free
+- **Quota/cost:** every Deep Check is twelve LLM agent turns. Free
   Gemini/Groq quota can finish; paid use costs money. If Gemini
-  partly uses quota and then fails, Groq reruns all nine agents, so
+  partly uses quota and then fails, Groq reruns all twelve agents, so
   fallback can use quota on both providers. SignalLens caps Deep
   Check at 3 runs per 10 minutes per visitor and one at a time.
 - **Speed/timeout:** much slower than the normal check. The browser
@@ -270,7 +285,7 @@ tells you the exact step. The normal result above it still stands.
   again in `.env`, then restart. If the other provider is set, it
   is tried next automatically.
 - **"Gemini/Groq quota/rate limit reached"** — free quota finished
-  (nine agent turns per Deep Check). Wait, then try once.
+  (twelve agent turns per Deep Check). Wait, then try once.
 - **"Gemini/Groq model ... is not available"** — model
   renamed/retired. Remove the matching model variable or set a
   current model name, then restart.

@@ -59,7 +59,7 @@ def test_deep_check_mocked_crew_filters_invented_sources():
     assert "only one source" in result["explanation"].lower()
     assert result["citations"] == ["https://www.dawn.com/news/123"]
     assert "invented.example.com" not in json.dumps(result)
-    assert len(result["agent_steps"]) == 9
+    assert len(result["agent_steps"]) == 12
     assert result["final_answer"]["generated_once"] is True
     assert result["ml_verdict_separate"] is True
 

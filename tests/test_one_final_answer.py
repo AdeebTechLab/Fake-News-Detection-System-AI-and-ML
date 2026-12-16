@@ -1,4 +1,4 @@
-"""One-final-answer Deep Check: nine specialist agents, official
+"""One-final-answer Deep Check: twelve specialist agents, official
 sources preferred, different websites deduplicated, no repeated
 per-agent answers in the UI.  CrewAI/LLM/network are mocked."""
 
@@ -50,9 +50,9 @@ def _runner(report):
     return run
 
 
-def test_nine_agents_with_different_jobs():
-    assert len(AGENT_NAMES) == 9
-    assert len({role["job"] for role in AGENT_ROLES}) == 9
+def test_twelve_agents_with_different_jobs():
+    assert len(AGENT_NAMES) == 12
+    assert len({role["job"] for role in AGENT_ROLES}) == 12
     for expected in ("Dataset and Model Agent", "Official Source Agent",
                      "External Website Research Agent",
                      "Date and Old News Agent",
@@ -120,10 +120,10 @@ def test_one_final_answer_structure_no_agent_answers():
         "www.geo.tv"
     assert answer["model_scores"]["tfidf"]["leaning"] == "REAL"
     assert "not proof" in answer["model_scores"]["note"]
-    assert len(answer["agents_worked_together"]) == 9
+    assert len(answer["agents_worked_together"]) == 12
     # Per-agent working notes never reach the result.
     assert "SECRET AGENT ANSWER" not in json.dumps(result)
-    assert len(result["agent_steps"]) == 9
+    assert len(result["agent_steps"]) == 12
     assert all(step["summary"].startswith("Completed:")
                for step in result["agent_steps"])
 

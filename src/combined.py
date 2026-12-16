@@ -103,9 +103,47 @@ def _evidence_summary(evidence: dict | None,
     }
 
 
+def _background(knowledge: dict | None) -> dict:
+    knowledge = knowledge if isinstance(knowledge, dict) else {}
+    items = []
+    for item in (knowledge.get("items") or [])[:10]:
+        if not isinstance(item, dict) or not str(
+                item.get("url") or "").startswith(("http://", "https://")):
+            continue
+        items.append({
+            "source": _safe(item.get("source")
+                            or item.get("publisher"), 80),
+            "publisher": _safe(item.get("publisher")
+                               or item.get("source"), 80),
+            "domain": _safe(item.get("domain"), 80),
+            "title": _safe(item.get("title"), 220),
+            "url": item["url"],
+            "published": _safe(item.get("published"), 40) or None,
+            "extract": _safe(item.get("extract")
+                             or item.get("snippet"), 500),
+            "source_type": _safe(item.get("source_type"), 40),
+            "classification_note": _safe(
+                item.get("classification_note"), 240),
+            "background_only": bool(item.get("background_only")),
+            "syndicated_copies": item.get("syndicated_copies", 0),
+        })
+    return {
+        "status": _safe(knowledge.get("status") or "unavailable", 40),
+        "message": _safe(knowledge.get("message"), 400),
+        "sources_checked": [_safe(x, 80) for x in
+                            (knowledge.get("sources_checked") or [])][:7],
+        "sources_with_results": [_safe(x, 80) for x in
+                                 (knowledge.get(
+                                     "sources_with_results") or [])][:7],
+        "items": items,
+        "note": _safe(knowledge.get("note"), 600),
+    }
+
+
 def fallback_final_answer(overall: dict, evidence: dict | None,
                           claims: dict | None,
-                          crewai: dict) -> dict:
+                          crewai: dict,
+                          knowledge: dict | None = None) -> dict:
     """Deterministic one-answer fallback when CrewAI cannot finish."""
     overall = overall if isinstance(overall, dict) else {}
     status_map = {
@@ -139,13 +177,15 @@ def fallback_final_answer(overall: dict, evidence: dict | None,
         } for claim in claim_items if isinstance(claim, dict)],
         "sources_used": {"official": [], "fact_checkers": [],
                          "trusted_news": []},
+        "background_information": _background(knowledge),
         "what_is_still_unknown": [
             "CrewAI did not complete, so this answer rests on the "
             "ML result and retrieved evidence only.",
             "This is verification support, not proof, and never 100%.",
         ],
         "structure": ["Verdict", "Why", "Claim check", "Sources",
-                      "Model scores", "What is still unknown"],
+                      "Background information", "Model scores",
+                      "What is still unknown"],
         "limitations": [
             _safe(crewai.get("message"), 500),
             "ML and transformer scores are writing-pattern opinions, "
@@ -157,7 +197,8 @@ def fallback_final_answer(overall: dict, evidence: dict | None,
 def build_combined(*, ml_result: dict, evidence: dict | None,
                    claims: dict | None, transformer: dict | None,
                    crewai: dict, final_answer: dict,
-                   overall: dict | None = None) -> dict:
+                   overall: dict | None = None,
+                   knowledge: dict | None = None) -> dict:
     """Build the stable combined/together response section."""
     ml = _ml_summary(ml_result)
     trans = _transformer_summary(transformer)
@@ -176,7 +217,7 @@ def build_combined(*, ml_result: dict, evidence: dict | None,
         "setup": [_safe(step, 500) for step in
                   (crewai.get("setup") or [])],
         "provider_order": ["gemini", "groq"],
-        "note": ("Nine CrewAI agents receive the ML scores, "
+        "note": ("Ten CrewAI agents receive the ML scores, "
                  "transformer status, retrieved evidence and claims "
                  "together. Gemini runs first; Groq is fallback."),
     }
@@ -199,7 +240,7 @@ def build_combined(*, ml_result: dict, evidence: dict | None,
          "label": "3. Live evidence + claims",
          "status": evidence_part["status"],
          "detail": evidence_part["headline"]},
-        {"id": "crewai", "label": "4. CrewAI 9 agents",
+        {"id": "crewai", "label": "4. CrewAI 12 agents",
          "status": crewai_part["status"],
          "detail": crewai_part["message"] or
          (f"Completed by {crewai_part['provider_label']}"
@@ -216,6 +257,8 @@ def build_combined(*, ml_result: dict, evidence: dict | None,
         "ml": ml,
         "transformer": trans,
         "evidence": evidence_part,
+        "knowledge_sources": _background(
+            knowledge or final_answer.get("background_information")),
         "crewai": crewai_part,
         "overall": overall or {},
         "display_verdict": display,

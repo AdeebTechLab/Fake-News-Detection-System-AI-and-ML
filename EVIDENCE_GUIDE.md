@@ -88,3 +88,22 @@ python app.py
 ```
 
 API users can skip it per request with `"evidence": false`.
+
+
+## Knowledge Sources Agent (background information)
+
+Deep Check also collects background information from **Wikipedia**
+(en.wikipedia.org, public MediaWiki API), **IMF** (imf.org),
+**Pakpedia** (pakpedia.pk), **Urdu Wikipedia** (ur.wikipedia.org,
+MediaWiki API), **HEC National Digital Library**
+(digitallibrary.edu.pk / hec.gov.pk), **UrduPoint**
+(urdupoint.com) and **ELIB.PK** (elib.pk), using the same
+Google/Bing site search as live evidence for the non-Wikipedia
+sources. IMF and HEC are official/institution sources and
+UrduPoint is a news outlet. Wikipedia, Urdu Wikipedia and Pakpedia
+are reference/background and ELIB.PK is a library/catalogue:
+they help with definitions, history and economic context, but
+they never decide REAL or FAKE for a current claim alone. HEC
+National Digital Library and ELIB.PK full texts are not bypassed;
+only publicly visible catalogue/metadata links are collected.
+Set `SIGNALLENS_KNOWLEDGE=0` to switch this collection off.

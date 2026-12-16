@@ -49,7 +49,7 @@ def _assert_combined(data, crewai_status):
         "completed", "unavailable"}
     assert combined["evidence"]["claims"]["status"]
     assert combined["crewai"]["status"] == crewai_status
-    assert combined["crewai"]["agent_count"] == 9
+    assert combined["crewai"]["agent_count"] == 12
     assert combined["final_answer"]["generated_once"] is True
     assert data["final_answer"] == combined["final_answer"]
     assert data["one_final_answer"] is True
@@ -135,7 +135,7 @@ def test_ui_one_click_combined_panel():
     assert "1. TF-IDF ML model" in js
     assert "2. Transformer second opinion" in js
     assert "3. Live evidence + claims" in js
-    assert "4. CrewAI 9 agents" in js
+    assert "4. CrewAI 12 agents" in js
     assert "5. One final answer" in js
     assert js.count("deep-final-verdict") == 1
     assert ".combined-grid" in css

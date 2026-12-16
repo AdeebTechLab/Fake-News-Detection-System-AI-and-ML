@@ -255,7 +255,8 @@ def create_app(predictor: NewsPredictor | None = None,
                evidence: bool = True, deep_runner=None,
                database: SignalLensDatabase | None = None,
                rate_limits: dict | None = None,
-               transformer_scorer=None) -> Flask:
+               transformer_scorer=None,
+               knowledge_collector=None) -> Flask:
     if database is None:
         database = SignalLensDatabase()
     app = Flask(__name__)
@@ -803,7 +804,7 @@ def create_app(predictor: NewsPredictor | None = None,
         return jsonify(result)
 
 
-    # Deep Check is expensive (nine LLM agent turns): same shared
+    # Deep Check is expensive (twelve LLM agent turns): same shared
     # limiter, tightest bucket (3 per 10 minutes by default).
 
     @app.post("/api/deep-check")
@@ -893,6 +894,30 @@ def create_app(predictor: NewsPredictor | None = None,
             language_code=result["language"]["code"],
             scorer=transformer_scorer)
         overall = build_overall(result, evidence_result)
+        # Knowledge Sources Agent collection, before CrewAI runs.
+        # Failure is honest unavailable background, never a blocker.
+        knowledge = None
+        if evidence and result["language"]["code"] != "pa":
+            try:
+                collector = knowledge_collector
+                if collector is None:
+                    from src.knowledge_sources import collect_knowledge
+                    collector = collect_knowledge
+                knowledge = collector(
+                    headline, text,
+                    language_code=result["language"]["code"])
+            except Exception:
+                knowledge = {
+                    "status": "unavailable", "items": [],
+                    "sources_checked": [
+                        "Wikipedia", "IMF", "Pakpedia",
+                        "Urdu Wikipedia",
+                        "HEC National Digital Library",
+                        "UrduPoint", "ELIB.PK"],
+                    "sources_with_results": [],
+                    "message": ("Knowledge source collection was "
+                                "unavailable; ML and CrewAI "
+                                "still ran.")}
 
         def finish_deep_check() -> dict:
             """Run ML + evidence + CrewAI together in one envelope."""
@@ -902,7 +927,8 @@ def create_app(predictor: NewsPredictor | None = None,
                     source=source, runner=deep_runner,
                     claim_verification=claim_report,
                     transformer_result=transformer_result,
-                    transformer_scorer=transformer_scorer)
+                    transformer_scorer=transformer_scorer,
+                    knowledge=knowledge)
             except DeepCheckUnavailable as exc:
                 crewai = {
                     "status": ("refused" if exc.code ==
@@ -911,12 +937,14 @@ def create_app(predictor: NewsPredictor | None = None,
                     "message": exc.message, "setup": exc.setup,
                 }
                 final_answer = fallback_final_answer(
-                    overall, evidence_result, claim_report, crewai)
+                    overall, evidence_result, claim_report, crewai,
+                    knowledge=knowledge)
                 combined = build_combined(
                     ml_result=result, evidence=evidence_result,
                     claims=claim_report,
                     transformer=transformer_result, crewai=crewai,
-                    final_answer=final_answer, overall=overall)
+                    final_answer=final_answer, overall=overall,
+                    knowledge=knowledge)
                 return {"ok": False, "status_code": 503, "payload": {
                     "error": exc.message, "code": exc.code,
                     "setup": exc.setup, "deep_check": False,
@@ -947,7 +975,7 @@ def create_app(predictor: NewsPredictor | None = None,
                 "provider_model": report.get("model"),
                 "provider_attempts": report.get("provider_attempts"),
                 "fallback_used": report.get("fallback_used"),
-                "message": ("CrewAI 9 agents completed together with "
+                "message": ("CrewAI 12 agents completed together with "
                             "the ML result, transformer status, "
                             "evidence and claims."),
             }
@@ -955,7 +983,7 @@ def create_app(predictor: NewsPredictor | None = None,
                 ml_result=result, evidence=evidence_result,
                 claims=claim_report, transformer=transformer_result,
                 crewai=crewai, final_answer=report["final_answer"],
-                overall=overall)
+                overall=overall, knowledge=knowledge)
             report["ml_result"] = report["combined"]["ml"]
             report["display_verdict"] = \
                 report["combined"]["display_verdict"]
@@ -966,7 +994,7 @@ def create_app(predictor: NewsPredictor | None = None,
             job["status_url"] = f"/api/deep-check/{job['job_id']}"
             job["message"] = (
                 "ML + CrewAI together started. TF-IDF, transformer, "
-                "evidence, claims and nine agents are in one flow; "
+                "evidence, claims, knowledge sources and twelve agents are in one flow; "
                 "one final answer will appear when ready.")
             return jsonify(job), 202
         outcome = finish_deep_check()

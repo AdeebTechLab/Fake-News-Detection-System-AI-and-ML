@@ -4,11 +4,12 @@ The normal SignalLens check needs no API key: TF-IDF/Logistic Regression
 judges writing style and ``src.evidence`` searches official
 government/institution websites, trusted outlets on different
 websites, and fact-checkers live.  Deep Check is an *optional* second
-pass.  Nine CrewAI agents with different jobs (extraction, dataset &
+pass.  Twelve CrewAI agents with different jobs (extraction, dataset &
 model, claims, official sources, external websites, fact-checks,
-dates/old news, contradictions, final editor) review that
+dates/old news, contradictions, knowledge sources, source
+independence, devil's-advocate cross-check, final editor) review that
 already-retrieved material together and produce ONE final answer —
-the user never sees nine separate agent answers.  Agents get no
+the user never sees twelve separate agent answers.  Agents get no
 browsing tool of their own and may cite only the
 source links SignalLens already retrieved, so they cannot invent
 evidence.  Their verdict stays separate from the ML probability, and
@@ -38,7 +39,7 @@ from src.claims import STRICT_EDITOR_RULES, entities_dates_numbers, \
 from src.evidence import classify_source, dedupe_sources, extract_claim
 from src.transformer_inference import predict_transformer, transformer_status
 
-# Nine agents, nine different jobs, one final answer.  Only the
+# Twelve agents, twelve different jobs, one final answer.  Only the
 # Final Editor's validated JSON reaches the user; the other agents'
 # work is internal context for the next agent, never shown as
 # separate repeated answers.
@@ -68,6 +69,23 @@ AGENT_ROLES = [
     {"name": "Contradiction and Mixed Evidence Agent",
      "job": "Compare supporting vs contradicting evidence claim by "
             "claim and name every real contradiction."},
+    {"name": "Knowledge Sources Agent",
+     "job": "Collect background information from Wikipedia, IMF, "
+            "Pakpedia, Urdu Wikipedia, HEC National Digital "
+            "Library, UrduPoint and ELIB.PK. Reference/library "
+            "items are context only and never decide the verdict "
+            "alone."},
+    {"name": "Source Independence Agent",
+     "job": "Check that supporting reports are truly independent: "
+            "different websites/publishers, copied or syndicated "
+            "reports count once, and one source alone is never "
+            "final proof."},
+    {"name": "Devil's Advocate Cross-Check Agent",
+     "job": "Argue against the leading verdict using only "
+            "retrieved evidence: look for contradictions, weak "
+            "matches, wrong dates/numbers and missing proof. If "
+            "the case is weak, say the verdict must stay "
+            "UNVERIFIED or PARTLY SUPPORTED."},
     {"name": "Final Editor Agent",
      "job": "Write the single final answer JSON from all agent work "
             "and retrieved evidence only."},
@@ -256,7 +274,7 @@ def _classify_crew_error(exc: Exception,
             or "rate limit" in detail or "too many requests" in detail):
         return DeepCheckUnavailable(
             f"{pname}_quota",
-            f"{label} quota/rate limit reached. Deep Check uses nine "
+            f"{label} quota/rate limit reached. Deep Check uses ten "
             "agent turns, so free quota finishes quickly." + tail,
             ["Wait a few minutes and run Deep Check once more.",
              f"Check {label} quota/rate limits if it keeps failing."])
@@ -320,7 +338,7 @@ def deep_check_status() -> dict:
         "one_final_answer": True,
         "together_flow": ("Official sources + trusted websites + "
                           "fact-checkers + TF-IDF/transformer pattern "
-                          "scores + claim-by-claim check -> nine "
+                          "scores + claim-by-claim check -> twelve "
                           "specialist CrewAI agents -> one final "
                           "answer"),
     }
@@ -458,7 +476,8 @@ def dataset_and_model_record(ml_result: dict,
 def build_context(headline: str, text: str, ml_result: dict,
                   evidence: dict | None, source: dict | None = None,
                   claim_verification: dict | None = None,
-                  transformer_result: dict | None = None) -> dict:
+                  transformer_result: dict | None = None,
+                  knowledge: dict | None = None) -> dict:
     headline = _screen_safe(headline)[:500]
     text = _screen_safe(text)[:MAX_INPUT_CHARS]
     evidence = evidence or {}
@@ -596,6 +615,35 @@ def build_context(headline: str, text: str, ml_result: dict,
                  "relevant, but one source alone is never final "
                  "proof."),
     }
+    knowledge = knowledge if isinstance(knowledge, dict) else {}
+    knowledge_items = []
+    for item in (knowledge.get("items") or [])[:10]:
+        if not isinstance(item, dict):
+            continue
+        url = str(item.get("url") or "")
+        if not url.startswith(("http://", "https://")):
+            continue
+        knowledge_items.append({
+            "source": _screen_safe(item.get("source")
+                                   or item.get("publisher")),
+            "publisher": _screen_safe(item.get("publisher")
+                                      or item.get("source")),
+            "domain": _screen_safe(item.get("domain")),
+            "title": _screen_safe(item.get("title")),
+            "url": url,
+            "published": _screen_safe(item.get("published")),
+            "extract": _screen_safe(item.get("extract")
+                                    or item.get("snippet"))[:500],
+            "snippet": _screen_safe(item.get("snippet"))[:500],
+            "source_type": _screen_safe(item.get("source_type")),
+            "kind": _screen_safe(item.get("kind")
+                                 or item.get("source_type")),
+            "classification_note": _screen_safe(
+                item.get("classification_note"))[:240],
+            "background_only": bool(item.get("background_only")),
+            "relevance": item.get("relevance"),
+            "syndicated_copies": item.get("syndicated_copies", 0),
+        })
     language = (ml_result.get("language") or {})
     return {
         "headline": headline,
@@ -629,6 +677,27 @@ def build_context(headline: str, text: str, ml_result: dict,
         "evidence_headline": _screen_safe(evidence.get("headline")),
         "evidence_summary": _screen_safe(evidence.get("summary")),
         "retrieved_sources": matches,
+        "knowledge_sources": {
+            "status": _screen_safe(knowledge.get("status")
+                                   or "unavailable"),
+            "message": _screen_safe(knowledge.get("message"))[:400],
+            "sources_checked": [
+                _screen_safe(x) for x in
+                (knowledge.get("sources_checked") or [])][:7],
+            "sources_with_results": [
+                _screen_safe(x) for x in
+                (knowledge.get("sources_with_results") or [])][:7],
+            "items": knowledge_items,
+            "note": ("Background information collected by the "
+                     "Knowledge Sources Agent from Wikipedia, IMF, "
+                     "Pakpedia, Urdu Wikipedia, HEC National "
+                     "Digital Library, UrduPoint and ELIB.PK. "
+                     "IMF/HEC are official, UrduPoint is a news "
+                     "outlet; Wikipedia/Urdu Wikipedia/Pakpedia "
+                     "are reference and ELIB.PK is a library "
+                     "catalogue. Reference/library background "
+                     "never decides a current claim alone."),
+        },
         "source_collection": source_collection,
         "dataset_and_model": dataset_and_model_record(
             ml_result, transformer_result),
@@ -653,6 +722,8 @@ def build_context(headline: str, text: str, ml_result: dict,
 
 def _allowed_urls(context: dict) -> set[str]:
     urls = {m["url"] for m in context["retrieved_sources"]}
+    urls |= {m["url"] for m in
+             (context.get("knowledge_sources") or {}).get("items") or []}
     if context.get("source") and context["source"].get("url"):
         urls.add(context["source"]["url"])
     return urls
@@ -694,10 +765,16 @@ def _run_crew(context: dict, api_key: str,
         "only dataset/model information you may state: report its "
         "numbers exactly, never invent dataset results, and treat "
         "every model score as a writing-pattern opinion, not proof. "
-        "You are one of nine specialist agents working together; "
+        "You are one of twelve specialist agents working together; "
         "your output is internal working notes for the next agent, "
         "not an answer for the user. Only the Final Editor Agent "
-        "writes the single final answer. Never claim 100% "
+        "writes the single final answer. The knowledge_sources "
+        "items are background information: IMF/HEC official and "
+        "UrduPoint news may support a claim when directly relevant, "
+        "but Wikipedia, Urdu Wikipedia, Pakpedia (reference) and "
+        "ELIB.PK (library catalogue) are context only and must "
+        "never alone decide REAL or FAKE for a current claim. "
+        "Never claim 100% "
         "certainty; missing evidence is UNVERIFIED. "
         "Write in simple, clear English."
     )
@@ -751,6 +828,30 @@ def _run_crew(context: dict, api_key: str,
          "claims with no evidence (UNVERIFIED). Internal notes "
          "only.",
          "Claim-by-claim contradiction comparison."),
+        ("Knowledge Sources Agent",
+         "Review knowledge_sources background items from Wikipedia, "
+         "IMF, Pakpedia, Urdu Wikipedia, HEC National Digital "
+         "Library, UrduPoint and ELIB.PK. Summarise useful "
+         "background (definitions, history, economic context) "
+         "with exact URLs and each source type. Reference/library "
+         "items are context only, never proof of a current claim. "
+         "Internal notes only.",
+         "Background information notes with exact URLs and source "
+         "types, or 'none collected'."),
+        ("Source Independence Agent",
+         "Check source independence across retrieved_sources and "
+         "knowledge_sources: different publishers/websites, "
+         "copied/syndicated reports count once, reference/library "
+         "background is not independent proof. State the true "
+         "independent count per claim. Internal notes only.",
+         "Source independence findings with true counts."),
+        ("Devil's Advocate Cross-Check Agent",
+         "Argue against the leading verdict using only retrieved "
+         "evidence. Hunt for contradictions, weak relevance, "
+         "wrong names/numbers/dates, old news and missing proof. "
+         "If proof is weak, recommend UNVERIFIED or PARTLY "
+         "SUPPORTED. Never invent evidence. Internal notes only.",
+         "Cross-check objections and the safest honest verdict."),
         ("Final Editor Agent",
          "Write the ONE final answer from all previous agent work. "
          "Choose UNVERIFIED when evidence is insufficient. Do not "
@@ -864,9 +965,14 @@ def _independent_count(urls, context: dict) -> int:
     wire copy on different websites), count as one report.
     """
     by_url = {m["url"]: m for m in context["retrieved_sources"]}
+    for item in (context.get("knowledge_sources") or {}).get(
+            "items") or []:
+        by_url.setdefault(item["url"], item)
     groups: list[dict] = []
     for url in dict.fromkeys(urls or []):
         match = by_url.get(url) or {"publisher": url, "title": ""}
+        if match.get("background_only"):
+            continue  # reference/library context is not proof
         publisher = (match.get("publisher") or match.get("source")
                      or url).lower()
         words = {w for w in re.findall(
@@ -1045,7 +1151,17 @@ def validate_report(report: dict, context: dict) -> dict:
                 [u for u in citations if u not in debunk_urls],
                 context) < 2:
             status = "PARTLY SUPPORTED"
-    if not context["retrieved_sources"]:
+    knowledge_by_url = {
+        m["url"]: m for m in
+        (context.get("knowledge_sources") or {}).get("items") or []}
+    proof_citations = [
+        u for u in citations
+        if u not in knowledge_by_url
+        or not knowledge_by_url[u].get("background_only")]
+    if status in {"SUPPORTED", "PARTLY SUPPORTED"} and not proof_citations:
+        # Reference/library background alone cannot support a claim.
+        status = "UNVERIFIED"
+    if not context["retrieved_sources"] and not proof_citations:
         status = "UNVERIFIED"
 
     # Overall must agree with its own claim table.
@@ -1173,6 +1289,25 @@ def build_final_answer(report: dict, context: dict) -> dict:
                 if u in by_url],
         } for claim in report["claims"]],
         "sources_used": groups,
+        "background_information": {
+            "status": (context.get("knowledge_sources") or {}).get(
+                "status", "unavailable"),
+            "message": (context.get("knowledge_sources") or {}).get(
+                "message", ""),
+            "sources_checked": (context.get("knowledge_sources")
+                                or {}).get("sources_checked", []),
+            "items": [{
+                **_source_detail(item),
+                "source": item.get("source"),
+                "extract": item.get("extract") or item.get("snippet"),
+                "classification_note": item.get(
+                    "classification_note"),
+                "background_only": bool(item.get("background_only")),
+            } for item in (context.get("knowledge_sources")
+                           or {}).get("items") or []],
+            "note": (context.get("knowledge_sources") or {}).get(
+                "note", ""),
+        },
         "source_collection": context.get("source_collection"),
         "model_scores": {
             "tfidf": tfidf,
@@ -1186,11 +1321,13 @@ def build_final_answer(report: dict, context: dict) -> dict:
                      + "Claim statuses rest on retrieved sources."),
         },
         "dataset_and_model": context.get("dataset_and_model"),
+        "knowledge_sources": context.get("knowledge_sources"),
         "agents_worked_together": AGENT_ROLES,
         "limitations": report["limitations"],
         "what_is_still_unknown": _unknowns(report, context, disagree),
         "structure": ["Verdict", "Why", "Claim check", "Sources",
-                      "Model scores", "What is still unknown"],
+                      "Background information", "Model scores",
+                      "What is still unknown"],
     }
 
 
@@ -1216,7 +1353,7 @@ def _run_crew_subprocess(context: dict, provider: dict,
     """Run one provider crew in a child process with a hard timeout.
 
     This keeps fallback genuinely sequential: a timed-out Gemini
-    crew is terminated before Groq starts, so two nine-agent crews
+    crew is terminated before Groq starts, so two twelve-agent crews
     never spend quota in parallel.
     """
     ctx = multiprocessing.get_context("spawn")
@@ -1270,7 +1407,9 @@ def run_deep_check(headline: str, text: str, ml_result: dict,
                    evidence: dict | None, source: dict | None = None,
                    runner=None, claim_verification: dict | None = None,
                    transformer_result: dict | None = None,
-                   transformer_scorer=None, provider_runner=None) -> dict:
+                   transformer_scorer=None, provider_runner=None,
+                   knowledge: dict | None = None,
+                   knowledge_collector=None) -> dict:
     """Run Deep Check or raise DeepCheckUnavailable with a setup message.
 
     Provider order is Gemini first, then Groq.  Fallback is
@@ -1278,7 +1417,7 @@ def run_deep_check(headline: str, text: str, ml_result: dict,
     one fails, times out, or returns empty/invalid output.  The
     user still sees one final answer, labelled with the provider
     that completed it.  If the first provider partly consumed
-    quota before failing, the fallback reruns the nine-agent crew
+    quota before failing, the fallback reruns the twelve-agent crew
     on the second provider; that extra quota use is stated in the
     result limitations and guide.
 
@@ -1318,9 +1457,31 @@ def run_deep_check(headline: str, text: str, ml_result: dict,
         transformer_result = predict_transformer(
             headline, text, language_code=language_code,
             scorer=transformer_scorer)
+    if knowledge is None and runner is None:
+        # Real collection before agents run; failure is honest
+        # unavailable background, never a Deep Check failure.
+        try:
+            collector = knowledge_collector
+            if collector is None:
+                from src.knowledge_sources import collect_knowledge
+                collector = collect_knowledge
+            knowledge = collector(
+                headline, text,
+                language_code=language_code or "en")
+        except Exception:
+            knowledge = {
+                "status": "unavailable", "items": [],
+                "sources_checked": [
+                    "Wikipedia", "IMF", "Pakpedia", "Urdu Wikipedia",
+                    "HEC National Digital Library", "UrduPoint",
+                    "ELIB.PK"],
+                "sources_with_results": [],
+                "message": ("Knowledge source collection was "
+                            "unavailable; ML and CrewAI still ran.")}
     context = build_context(headline, text, ml_result, evidence, source,
                             claim_verification=claim_verification,
-                            transformer_result=transformer_result)
+                            transformer_result=transformer_result,
+                            knowledge=knowledge)
 
     if not _run_lock.acquire(blocking=False):
         raise DeepCheckUnavailable(
@@ -1469,7 +1630,7 @@ def run_deep_check(headline: str, text: str, ml_result: dict,
     if len(attempts) > 1:
         report["limitations"].append(
             f"{attempts[0]['label']} did not complete Deep Check, "
-            f"so {completed_provider['label']} reran the nine-agent "
+            f"so {completed_provider['label']} reran the twelve-agent "
             "crew. The first provider may already have used some "
             "quota before failing.")
     steps = [{"agent": role["name"], "job": role["job"],
@@ -1513,7 +1674,7 @@ def run_deep_check(headline: str, text: str, ml_result: dict,
         "dataset_and_model": context.get("dataset_and_model"),
         "together_flow": ("Official sources + trusted websites + "
                           "fact-checkers + TF-IDF/transformer pattern "
-                          "scores + claims -> nine specialist CrewAI "
+                          "scores + claims -> twelve specialist CrewAI "
                           "agents (Gemini first, Groq fallback) -> "
                           "one final answer"),
     }

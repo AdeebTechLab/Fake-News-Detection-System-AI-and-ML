@@ -685,3 +685,8 @@ code {
 .deep-claim-source { display: block; margin-top: 0.45rem; font-size: 0.86rem; color: var(--muted); overflow-wrap: anywhere; }
 .deep-claim-source a { color: var(--ink); font-weight: 700; }
 .deep-unknowns { margin: 0.4rem 0 0; padding-left: 1.2rem; color: var(--ink-soft); display: grid; gap: 0.4rem; }
+
+/* Knowledge Sources Agent background information */
+.background-list { display: grid; gap: 0.75rem; }
+.background-item { border-left: 3px solid var(--rule-dark); padding-left: 0.9rem; }
+.background-extract { margin: 0.35rem 0; line-height: 1.55; }
