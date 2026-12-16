@@ -136,6 +136,10 @@
             <button class="button button-primary button-large" id="submit-button" type="submit">
               <span id="submit-label">Check News</span>
             </button>
+            <button class="button button-large combined-button" id="combined-button" type="button">
+              Run ML + CrewAI together
+            </button>
+            <p class="privacy-note"><strong>One click together:</strong> TF-IDF ML model, transformer second opinion, live evidence/claims, CrewAI 9 agents, then one final answer. If CrewAI or its API key is blocked, the ML result still shows with the exact blocker.</p>
             <p class="privacy-note">Your full text is not saved by default. Only the claim's key words are sent to a live news search (Google/Bing News) for the evidence check. <span id="storage-status"></span></p>
            </div>
           </form>
@@ -161,6 +165,9 @@
             <button class="button button-primary button-large" id="link-submit-button" type="submit">
               <span id="link-submit-label">Fetch &amp; Check Link</span>
             </button>
+            <button class="button button-large combined-button" id="combined-link-button" type="button">
+              Run ML + CrewAI together from link
+            </button>
             <p class="privacy-note">
               We open the link, read the public text on that page, and check
               it here. The full text is not saved by default.
@@ -183,6 +190,13 @@
               <p>Add a story or a link, press <strong>Check News</strong>, and you will get
                  the verdict, how sure the model is, and the words behind it.</p>
             </div>
+
+            <section class="deep-box combined-box" id="combined-box" aria-label="ML and CrewAI together" hidden>
+              <p class="evidence-kicker">One-click combined flow</p>
+              <h4 class="evidence-headline">ML + CrewAI together</h4>
+              <p class="evidence-summary">1 TF-IDF ML model · 2 Transformer second opinion · 3 Live evidence + claims · 4 CrewAI 9 agents (Gemini first, Groq fallback) · 5 One final answer. Model scores are pattern opinions, not evidence.</p>
+              <div id="combined-output" aria-live="polite"></div>
+            </section>
 
             <div id="result-content" hidden>
               <section class="overall-box" id="overall-box" aria-label="Overall assessment" hidden>
@@ -256,11 +270,11 @@
                 <p class="evidence-note" id="claims-note"></p>
               </section>
 
-              <section class="deep-box" id="deep-box" aria-label="CrewAI Deep Check">
-                <p class="evidence-kicker">Optional agent review</p>
-                <h4 class="evidence-headline">Deep Check with CrewAI</h4>
-                <p class="evidence-summary">Nine specialist agents work together on this story: extraction, dataset &amp; model, claims, official sources, trusted websites, fact-checks, dates, contradictions, and a final editor. SignalLens first collects reports from official government/institution websites, trusted news outlets on different websites, and fact-checkers; copied reports count once. You see <strong>one final answer</strong> — not nine separate agent reports. Model scores are pattern opinions, not evidence, and no result is presented as guaranteed. Deep Check needs CrewAI and a Gemini and/or Groq API key on the server (Gemini first, Groq fallback); the normal check needs neither.</p>
-                <button type="button" class="button button-primary button-small" id="deep-button">Run Deep Check</button>
+              <section class="deep-box" id="deep-box" aria-label="ML and CrewAI together">
+                <p class="evidence-kicker">One-click combined flow</p>
+                <h4 class="evidence-headline">ML + CrewAI together</h4>
+                <p class="evidence-summary">This one button runs the TF-IDF ML model, transformer second opinion, live evidence/claims and CrewAI 9 agents together, then shows <strong>one final answer</strong>. If CrewAI or a Gemini/Groq key is blocked, ML + evidence still show with the exact blocker. Model scores are pattern opinions, not evidence, and missing evidence stays UNVERIFIED.</p>
+                <button type="button" class="button button-primary button-small" id="deep-button">Run ML + CrewAI together</button>
                 <div id="deep-output" aria-live="polite"></div>
               </section>
 

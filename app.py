@@ -74,17 +74,19 @@ load_project_env(Path(__file__).resolve().parent)
 
 from src.content_signals import date_context
 from src.database import SignalLensDatabase, valid_id
-from src.deep_check import (DeepCheckUnavailable, deep_check_status,
-                            run_deep_check)
+from src.deep_check import (AGENT_ROLES, DeepCheckUnavailable,
+                            deep_check_status, run_deep_check)
 from src.deep_jobs import DeepCheckJobStore, job_ttl_seconds
 from src.claims import verify_claims
+from src.combined import build_combined, fallback_final_answer
 from src.evidence import search_evidence
 from src.link_extractor import LinkExtractionError, extract_from_url
 from src.overall import build_overall
 from src.predictor import ModelNotReadyError, NewsPredictor
 from src.rate_limit import SlidingWindowLimiter, env_int
 from src.source_trust import source_trust
-from src.transformer_inference import transformer_status
+from src.transformer_inference import (predict_transformer,
+                                       transformer_status)
 
 logger = logging.getLogger("signallens")
 if not logger.handlers:
@@ -884,28 +886,46 @@ def create_app(predictor: NewsPredictor | None = None,
             return jsonify(error="'async' must be true or false.",
                            code="invalid_input"), 400
 
+        # Score/status first so ML + transformer are visible even
+        # when CrewAI/provider setup blocks the agents.
+        transformer_result = predict_transformer(
+            headline, text,
+            language_code=result["language"]["code"],
+            scorer=transformer_scorer)
+        overall = build_overall(result, evidence_result)
+
         def finish_deep_check() -> dict:
-            """Run agents and return an ok/error payload envelope."""
+            """Run ML + evidence + CrewAI together in one envelope."""
             try:
                 report = run_deep_check(
                     headline, text, result, evidence_result,
                     source=source, runner=deep_runner,
                     claim_verification=claim_report,
+                    transformer_result=transformer_result,
                     transformer_scorer=transformer_scorer)
             except DeepCheckUnavailable as exc:
-                # Honest status even when CrewAI cannot run: TF-IDF
-                # result and transformer availability are reported,
-                # never faked.
+                crewai = {
+                    "status": ("refused" if exc.code ==
+                               "language_not_searched" else "blocked"),
+                    "agents": AGENT_ROLES, "code": exc.code,
+                    "message": exc.message, "setup": exc.setup,
+                }
+                final_answer = fallback_final_answer(
+                    overall, evidence_result, claim_report, crewai)
+                combined = build_combined(
+                    ml_result=result, evidence=evidence_result,
+                    claims=claim_report,
+                    transformer=transformer_result, crewai=crewai,
+                    final_answer=final_answer, overall=overall)
                 return {"ok": False, "status_code": 503, "payload": {
                     "error": exc.message, "code": exc.code,
                     "setup": exc.setup, "deep_check": False,
-                    "transformer": transformer_status(),
-                    "ml_result": {
-                        "verdict": result["verdict"],
-                        "confidence_percent":
-                            result["confidence_percent"],
-                        "language": result["language"]["name"],
-                    }}}
+                    "combined": combined,
+                    "final_answer": final_answer,
+                    "one_final_answer": True,
+                    "transformer": transformer_result,
+                    "ml_result": combined["ml"],
+                }}
             analysis_id = requested_analysis_id
             if not (isinstance(analysis_id, str)
                     and database.analysis_exists(analysis_id)):
@@ -919,16 +939,32 @@ def create_app(predictor: NewsPredictor | None = None,
             report["analysis_id"] = analysis_id
             report["storage"] = {"saved": deep_id is not None,
                                  "configured": database.configured}
-            # One final answer only: no duplicate claim-verification /
-            # evidence / model sections ride along with Deep Check.
+            crewai = {
+                "status": "completed", "agents": AGENT_ROLES,
+                "provider": report.get("provider"),
+                "provider_label": report.get("provider_label"),
+                "provider_model": report.get("model"),
+                "provider_attempts": report.get("provider_attempts"),
+                "fallback_used": report.get("fallback_used"),
+                "message": ("CrewAI 9 agents completed together with "
+                            "the ML result, transformer status, "
+                            "evidence and claims."),
+            }
+            report["combined"] = build_combined(
+                ml_result=result, evidence=evidence_result,
+                claims=claim_report, transformer=transformer_result,
+                crewai=crewai, final_answer=report["final_answer"],
+                overall=overall)
+            report["ml_result"] = report["combined"]["ml"]
             return {"ok": True, "status_code": 200, "payload": report}
 
         if async_requested:
             job = deep_jobs.create(finish_deep_check)
             job["status_url"] = f"/api/deep-check/{job['job_id']}"
             job["message"] = (
-                "Deep Check started. The nine agents are working "
-                "together; one final answer will appear when ready.")
+                "ML + CrewAI together started. TF-IDF, transformer, "
+                "evidence, claims and nine agents are in one flow; "
+                "one final answer will appear when ready.")
             return jsonify(job), 202
         outcome = finish_deep_check()
         return jsonify(outcome["payload"]), outcome["status_code"]

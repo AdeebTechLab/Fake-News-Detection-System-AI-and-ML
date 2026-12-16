@@ -257,3 +257,17 @@ tells you the exact step. The normal result above it still stands.
   plainly. Fix the key/model/quota problem shown, then try once.
 
 In every case the normal Check News result above still stands.
+
+
+## ML + CrewAI together (one click)
+
+Use **Run ML + CrewAI together** on the text tab, link tab, or result
+panel. One panel shows: 1) TF-IDF ML result, 2) transformer second
+opinion/status, 3) live evidence and claims, 4) CrewAI 9
+agents/provider status (Gemini first, Groq fallback), and 5) one
+final answer. If CrewAI or a provider key is missing/fails, the ML,
+transformer status and evidence still show with the exact CrewAI
+blocker and a deterministic evidence-first final answer. Model scores
+are pattern opinions, not evidence; missing evidence is UNVERIFIED.
+Punjabi ML still runs, but CrewAI is refused for Punjabi so script
+text is not sent outside.

@@ -456,3 +456,24 @@ code {
 .claim-card { border-left:4px solid var(--ink); background:var(--paper); padding:0.7rem 0.9rem; margin:0.7rem 0; }
 .claim-status { font-weight:700; letter-spacing:0.04em; margin:0 0 0.3rem; }
 .claim-text { margin:0 0 0.3rem; overflow-wrap:anywhere; }
+
+/* ML + CrewAI together — one visible combined panel */
+.combined-button { width: 100%; margin-top: 0.65rem; background: var(--sheet); color: var(--ink); border: 2px solid var(--ink); }
+.combined-button:hover:not(:disabled) { border-color: var(--red); color: var(--red-dark); }
+.combined-box { margin-top: 0; }
+.combined-panel { margin-top: 1rem; }
+.combined-steps { list-style: none; margin: 0 0 1rem; padding: 0.85rem 1rem; background: var(--paper); border: 1px solid var(--rule); color: var(--ink-soft); }
+.combined-steps li { margin: 0.35rem 0; overflow-wrap: anywhere; }
+.combined-steps li.is-completed strong { color: var(--real); }
+.combined-steps li.is-blocked strong, .combined-steps li.is-refused strong,
+.combined-steps li.is-failed strong { color: var(--red-dark); }
+.combined-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.8rem; }
+.combined-card { border: 1px solid var(--rule-dark); border-top: 5px solid var(--ink); background: var(--paper); padding: 0.9rem 1rem; min-width: 0; }
+.combined-card.is-completed { border-top-color: var(--real); }
+.combined-card.is-blocked, .combined-card.is-refused, .combined-card.is-failed { border-top-color: var(--red); }
+.combined-card.is-unavailable { border-top-color: var(--warn-rule); }
+.combined-card-head { display: flex; justify-content: space-between; gap: 0.75rem; align-items: start; }
+.combined-card h6 { margin: 0; font-size: 0.95rem; }
+.combined-status { flex: none; text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.68rem; font-weight: 800; color: var(--muted); }
+.combined-card p { margin: 0.45rem 0 0; color: var(--ink-soft); overflow-wrap: anywhere; }
+@media (max-width: 1200px) { .combined-grid { grid-template-columns: 1fr; } }

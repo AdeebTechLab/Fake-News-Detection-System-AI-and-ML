@@ -1,0 +1,212 @@
+"""One visible ML + evidence + CrewAI flow for SignalLens.
+
+The combined panel is deliberately stable for success and failure:
+TF-IDF, transformer status, evidence/claims, CrewAI/provider status,
+and exactly one final answer are always present.  Model scores are
+pattern opinions, never evidence.  When CrewAI cannot run, the final
+answer is the deterministic evidence-first assessment and the exact
+CrewAI blocker is shown instead of hiding the ML result.
+"""
+
+from __future__ import annotations
+
+import re
+
+_REMOVED_SCRIPT_RE = re.compile("[\u0900-\u097f\ua8e0-\ua8ff\u0a00-\u0a7f]+")
+
+
+def _safe(value, limit=600):
+    return " ".join(_REMOVED_SCRIPT_RE.sub(
+        " ", str(value or "")).split())[:limit]
+
+
+def _ml_summary(result: dict) -> dict:
+    language = result.get("language") or {}
+    probabilities = result.get("probabilities") or {}
+    return {
+        "status": "completed",
+        "model": _safe(result.get("model_name") or
+                       "TF-IDF + Logistic Regression", 120),
+        "feature_extraction": "TF-IDF",
+        "verdict": _safe(result.get("verdict"), 80),
+        "verdict_status": _safe(result.get("verdict_status"), 40),
+        "leaning": result.get("leaning") if result.get("leaning")
+        in {"REAL", "FAKE"} else None,
+        "confidence_percent": result.get("confidence_percent"),
+        "real_percent": round(float(probabilities.get("real", 0)) * 100, 1)
+        if isinstance(probabilities.get("real"), (int, float)) else None,
+        "fake_percent": round(float(probabilities.get("fake", 0)) * 100, 1)
+        if isinstance(probabilities.get("fake"), (int, float)) else None,
+        "language": _safe(language.get("name") or "English", 40),
+        "language_code": _safe(language.get("code"), 10),
+        "held_out_test_score_percent":
+            language.get("model_accuracy_percent"),
+        "reliability": _safe(result.get("reliability"), 40),
+        "note": ("Writing-pattern opinion only — not factual proof "
+                 "and not evidence."),
+    }
+
+
+def _transformer_summary(value: dict | None) -> dict:
+    value = value if isinstance(value, dict) else {}
+    available = bool(value.get("available"))
+    return {
+        "status": "completed" if available else "unavailable",
+        "available": available,
+        "state": _safe(value.get("state") or "unavailable", 60),
+        "message": _safe(value.get("message") or value.get("reason"), 300),
+        "model": _safe(value.get("model"), 120) or None,
+        "leaning": value.get("leaning") if value.get("leaning")
+        in {"REAL", "FAKE"} else None,
+        "verdict": _safe(value.get("verdict"), 80) or None,
+        "confidence_percent": value.get("confidence_percent"),
+        "real_percent": value.get("real_percent"),
+        "fake_percent": value.get("fake_percent"),
+        "note": ("Second writing-pattern opinion only — not factual "
+                 "proof and not evidence."),
+    }
+
+
+def _evidence_summary(evidence: dict | None,
+                      claims: dict | None) -> dict:
+    evidence = evidence if isinstance(evidence, dict) else {}
+    claims = claims if isinstance(claims, dict) else {}
+    claim_items = claims.get("claims") or []
+    statuses = {}
+    for claim in claim_items:
+        if isinstance(claim, dict):
+            status = _safe(claim.get("status") or "UNVERIFIED", 60)
+            statuses[status] = statuses.get(status, 0) + 1
+    state = _safe(evidence.get("state") or "unavailable", 60)
+    return {
+        "status": "completed" if evidence else "unavailable",
+        "state": state,
+        "headline": _safe(evidence.get("headline") or
+                          "Evidence check unavailable", 160),
+        "summary": _safe(evidence.get("summary"), 600),
+        "independent_source_count":
+            evidence.get("independent_source_count"),
+        "official_count": len(evidence.get("official_matches") or []),
+        "fact_check_count": len(evidence.get("factcheck_matches") or []),
+        "trusted_news_count": len(evidence.get("trusted_matches") or []),
+        "claims": {
+            "status": _safe(claims.get("overall_status") or
+                            "UNVERIFIED", 60),
+            "summary": _safe(claims.get("summary"), 600),
+            "checked_count": len(claim_items),
+            "status_counts": statuses,
+        },
+        "note": ("Missing evidence stays UNVERIFIED; it is never "
+                 "treated as fake."),
+    }
+
+
+def fallback_final_answer(overall: dict, evidence: dict | None,
+                          claims: dict | None,
+                          crewai: dict) -> dict:
+    """Deterministic one-answer fallback when CrewAI cannot finish."""
+    overall = overall if isinstance(overall, dict) else {}
+    status_map = {
+        "supported": "SUPPORTED",
+        "partly_supported": "PARTLY SUPPORTED",
+        "contradicted": "CONTRADICTED",
+        "mixed": "MIXED EVIDENCE",
+    }
+    verdict = status_map.get(overall.get("status"), "UNVERIFIED")
+    claim_items = (claims or {}).get("claims") or []
+    return {
+        "generated_once": True,
+        "source": "ml_evidence_fallback",
+        "verdict": verdict,
+        "status": verdict,
+        "headline": _safe(overall.get("headline") or
+                          "Unverified — evidence check unavailable", 160),
+        "reason": _safe(overall.get("detail") or
+                        "No matching evidence was retrieved, so this "
+                        "claim stays UNVERIFIED.", 900),
+        "claims_table": [{
+            "claim": _safe(claim.get("claim") or claim.get("text"), 500),
+            "status": _safe(claim.get("status") or "UNVERIFIED", 60),
+            "reason": _safe(claim.get("reason") or
+                            claim.get("explanation"), 600),
+            "entities_dates_numbers":
+                claim.get("entities_dates_numbers") or [],
+            "single_source": bool(claim.get("single_source_note")),
+        } for claim in claim_items if isinstance(claim, dict)],
+        "sources_used": {"official": [], "fact_checkers": [],
+                         "trusted_news": []},
+        "limitations": [
+            _safe(crewai.get("message"), 500),
+            "ML and transformer scores are writing-pattern opinions, "
+            "not evidence. Missing evidence is UNVERIFIED, never fake.",
+        ],
+    }
+
+
+def build_combined(*, ml_result: dict, evidence: dict | None,
+                   claims: dict | None, transformer: dict | None,
+                   crewai: dict, final_answer: dict,
+                   overall: dict | None = None) -> dict:
+    """Build the stable combined/together response section."""
+    ml = _ml_summary(ml_result)
+    trans = _transformer_summary(transformer)
+    evidence_part = _evidence_summary(evidence, claims)
+    crewai_part = {
+        "status": _safe(crewai.get("status") or "failed", 40),
+        "agents": crewai.get("agents") or [],
+        "agent_count": len(crewai.get("agents") or []),
+        "provider": crewai.get("provider"),
+        "provider_label": crewai.get("provider_label"),
+        "provider_model": crewai.get("provider_model"),
+        "provider_attempts": crewai.get("provider_attempts") or [],
+        "fallback_used": bool(crewai.get("fallback_used")),
+        "code": crewai.get("code"),
+        "message": _safe(crewai.get("message"), 700),
+        "setup": [_safe(step, 500) for step in
+                  (crewai.get("setup") or [])],
+        "provider_order": ["gemini", "groq"],
+        "note": ("Nine CrewAI agents receive the ML scores, "
+                 "transformer status, retrieved evidence and claims "
+                 "together. Gemini runs first; Groq is fallback."),
+    }
+    steps = [
+        {"id": "ml_tfidf", "label": "1. TF-IDF ML model",
+         "status": ml["status"],
+         "detail": f"{ml['verdict']} · {ml['confidence_percent']}% "
+                   "pattern score"},
+        {"id": "transformer", "label": "2. Transformer second opinion",
+         "status": trans["status"],
+         "detail": (f"{trans['leaning']} · "
+                    f"{trans['confidence_percent']}% pattern score"
+                    if trans["available"] else
+                    trans["message"] or trans["state"])},
+        {"id": "evidence_claims",
+         "label": "3. Live evidence + claims",
+         "status": evidence_part["status"],
+         "detail": evidence_part["headline"]},
+        {"id": "crewai", "label": "4. CrewAI 9 agents",
+         "status": crewai_part["status"],
+         "detail": crewai_part["message"] or
+         (f"Completed by {crewai_part['provider_label']}"
+          if crewai_part["provider_label"] else "CrewAI status shown")},
+        {"id": "final_answer", "label": "5. One final answer",
+         "status": "completed",
+         "detail": _safe(final_answer.get("verdict") or
+                         final_answer.get("status") or "UNVERIFIED", 80)},
+    ]
+    return {
+        "mode": "ml_crewai_together",
+        "one_click": True,
+        "title": "ML + CrewAI together",
+        "steps": steps,
+        "ml": ml,
+        "transformer": trans,
+        "evidence": evidence_part,
+        "crewai": crewai_part,
+        "overall": overall or {},
+        "final_answer": final_answer,
+        "one_final_answer": True,
+        "note": ("One flow: TF-IDF ML + transformer status + live "
+                 "evidence/claims are given to CrewAI together; "
+                 "you see one final answer."),
+    }

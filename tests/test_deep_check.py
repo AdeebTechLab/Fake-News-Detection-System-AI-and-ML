@@ -82,7 +82,7 @@ def test_missing_setup_returns_clear_message(monkeypatch):
         run_deep_check("Budget deficit narrows", TEXT, ML, EVIDENCE)
         raise AssertionError("should be unavailable without setup")
     except DeepCheckUnavailable as exc:
-        assert exc.code in {"crewai_not_installed", "gemini_key_missing"}
+        assert exc.code in {"crewai_not_installed", "provider_key_missing"}
         assert exc.setup  # student setup steps included
 
 
@@ -106,10 +106,11 @@ def test_deep_check_api_with_mocked_runner():
     data = response.get_json()
     assert data["status"] == "UNVERIFIED"
     assert data["citations"] == []
-    # One final answer only: no duplicate sections ride along.
+    # One final answer only; ML rides in the stable combined panel.
     assert data["final_answer"]["verdict"] == "UNVERIFIED"
     assert "claim_verification" not in data
-    assert "ml_result" not in data
+    assert data["combined"]["ml"]["status"] == "completed"
+    assert data["ml_result"] == data["combined"]["ml"]
 
 
 def test_deep_check_api_validation():

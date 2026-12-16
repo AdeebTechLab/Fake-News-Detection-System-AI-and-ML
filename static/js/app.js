@@ -527,12 +527,10 @@ form.addEventListener("submit", async (event) => {
 });
 
 
-/* ---------------- CrewAI Deep Check (optional) ----------------
-   Nine specialist agents work together on the server; the reader
-   sees one final answer, rendered once from data.final_answer.
-   No per-agent answers, no repeated verdict/reason/source blocks,
-   and no invented progress: while waiting we say plainly that the
-   agents are working and the answer will appear here once. */
+/* ---------------- ML + CrewAI together (one click) ----------------
+   One panel, five visible steps: TF-IDF ML, transformer status,
+   live evidence/claims, CrewAI 9 agents/provider, one final answer.
+   Failure still renders ML + evidence with the exact CrewAI blocker. */
 const DEEP_SOURCE_GROUPS = [
   ["official", "Official sources"],
   ["fact_checkers", "Fact-checkers"],
@@ -551,14 +549,74 @@ function deepEl(tag, className, text) {
   return node;
 }
 
-function renderDeepFinalAnswer(output, data) {
-  const answer = data.final_answer || {};
+function combinedCard(title, status, lines) {
+  const card = deepEl("article", `combined-card is-${screenSafe(status) || "waiting"}`);
+  const head = deepEl("div", "combined-card-head");
+  head.append(deepEl("h6", "", title),
+              deepEl("span", "combined-status", screenSafe(status) || "waiting"));
+  card.appendChild(head);
+  lines.filter(Boolean).forEach((line) =>
+    card.appendChild(deepEl("p", "", screenSafe(line))));
+  return card;
+}
+
+function renderCombinedPanel(output, data) {
+  const combined = data.combined || {};
+  const ml = combined.ml || data.ml_result || {};
+  const trans = combined.transformer || data.transformer || {};
+  const evidence = combined.evidence || {};
+  const claims = evidence.claims || {};
+  const crewai = combined.crewai || {};
+  const panel = deepEl("div", "combined-panel");
+  panel.setAttribute("aria-label", "ML and CrewAI together result");
+
+  const steps = deepEl("ol", "combined-steps");
+  (combined.steps || []).forEach((step) => {
+    const item = deepEl("li", `is-${screenSafe(step.status)}`);
+    item.append(deepEl("strong", "", screenSafe(step.label)),
+                deepEl("span", "", ` — ${screenSafe(step.status)}: ${screenSafe(step.detail)}`));
+    steps.appendChild(item);
+  });
+  panel.appendChild(steps);
+
+  const grid = deepEl("div", "combined-grid");
+  grid.appendChild(combinedCard("1. TF-IDF ML model", ml.status || "completed", [
+    `${ml.verdict || "ML result"} · ${ml.confidence_percent ?? ""}% pattern score`,
+    `Real ${ml.real_percent ?? "—"}% · Fake ${ml.fake_percent ?? "—"}% · ${ml.language || "English"}`,
+    ml.note || "Writing-pattern opinion only — not evidence.",
+  ]));
+  grid.appendChild(combinedCard("2. Transformer second opinion", trans.status || "unavailable", [
+    trans.available
+      ? `${trans.leaning || trans.verdict || "Ready"} · ${trans.confidence_percent ?? ""}% pattern score`
+      : (trans.message || trans.state || "Not available on this server"),
+    trans.note || "Second pattern opinion only — not evidence.",
+  ]));
+  grid.appendChild(combinedCard("3. Live evidence + claims", evidence.status || "unavailable", [
+    evidence.headline || "Evidence check unavailable",
+    `Official ${evidence.official_count ?? 0} · Fact-checks ${evidence.fact_check_count ?? 0} · Trusted news ${evidence.trusted_news_count ?? 0}`,
+    `Claims: ${claims.status || "UNVERIFIED"} (${claims.checked_count ?? 0} checked)`,
+    evidence.note || "Missing evidence stays UNVERIFIED, never fake.",
+  ]));
+  grid.appendChild(combinedCard("4. CrewAI 9 agents", crewai.status || "blocked", [
+    crewai.provider_label
+      ? `Completed by ${crewai.provider_label}${crewai.provider_model ? ` (${crewai.provider_model})` : ""}${crewai.fallback_used ? " after fallback" : ""}`
+      : (crewai.message || data.error || "CrewAI did not run"),
+    `${crewai.agent_count || 9} agents · Gemini first, Groq fallback`,
+    ...(crewai.setup || []),
+  ]));
+  panel.appendChild(grid);
+  output.appendChild(panel);
+  renderDeepFinalAnswer(output, data, true);
+}
+
+function renderDeepFinalAnswer(output, data, combinedMode = false) {
+  const answer = data.final_answer || (data.combined || {}).final_answer || {};
   const card = deepEl("article", "deep-final");
-  card.setAttribute("aria-label", "Deep Check final answer");
+  card.setAttribute("aria-label", "ML and CrewAI together final answer");
 
   const head = deepEl("div", "deep-final-head");
   head.append(
-    deepEl("p", "deep-final-kicker", "Final answer — all agents together"),
+    deepEl("p", "deep-final-kicker", "5. One final answer — ML + evidence + CrewAI together"),
     deepEl("h5", "deep-final-verdict",
            screenSafe(answer.verdict || data.status) || "UNVERIFIED"),
     deepEl("p", "deep-final-reason",
@@ -566,7 +624,7 @@ function renderDeepFinalAnswer(output, data) {
   );
   card.appendChild(head);
   const providerLabel = answer.provider_label || data.provider_label;
-  if (providerLabel) {
+  if (providerLabel && !combinedMode) {
     card.appendChild(deepEl(
       "p", "deep-final-note",
       `Completed by ${screenSafe(providerLabel)}` +
@@ -579,8 +637,7 @@ function renderDeepFinalAnswer(output, data) {
 
   const claims = answer.claims_table || [];
   if (claims.length) {
-    card.appendChild(deepEl("h6", "deep-final-subtitle",
-                            "Claim by claim"));
+    card.appendChild(deepEl("h6", "deep-final-subtitle", "Claim by claim"));
     const tableWrap = deepEl("div", "deep-table-wrap");
     const table = deepEl("table", "deep-claims-table");
     const thead = deepEl("thead");
@@ -594,36 +651,25 @@ function renderDeepFinalAnswer(output, data) {
       const claimCell = deepEl("td", "deep-claim-text");
       claimCell.dir = "auto";
       claimCell.textContent = screenSafe(claim.claim);
-      const bits = (claim.entities_dates_numbers || [])
-        .map(screenSafe).filter(Boolean);
-      if (bits.length) {
-        claimCell.appendChild(deepEl(
-          "span", "deep-claim-meta",
-          `Checked: ${bits.join(" · ")}`));
-      }
-      row.append(
-        claimCell,
+      const bits = (claim.entities_dates_numbers || []).map(screenSafe).filter(Boolean);
+      if (bits.length) claimCell.appendChild(deepEl(
+        "span", "deep-claim-meta", `Checked: ${bits.join(" · ")}`));
+      row.append(claimCell,
         deepEl("td", "deep-claim-status", screenSafe(claim.status)),
-        deepEl("td", "", screenSafe(claim.reason)),
-      );
+        deepEl("td", "", screenSafe(claim.reason)));
       tbody.appendChild(row);
     });
-    table.append(thead, tbody);
-    tableWrap.appendChild(table);
-    card.appendChild(tableWrap);
+    table.append(thead, tbody); tableWrap.appendChild(table); card.appendChild(tableWrap);
   }
 
   const groups = answer.sources_used || {};
-  const hasSources = DEEP_SOURCE_GROUPS.some(
-    ([key]) => (groups[key] || []).length);
-  card.appendChild(deepEl("h6", "deep-final-subtitle",
-                          "Sources used"));
+  const hasSources = DEEP_SOURCE_GROUPS.some(([key]) => (groups[key] || []).length);
+  card.appendChild(deepEl("h6", "deep-final-subtitle", "Sources used"));
   if (!hasSources) {
-    card.appendChild(deepEl(
-      "p", "deep-final-note",
-      "No matching official, trusted-news or fact-check report was " +
-      "retrieved for this story, so the answer stays UNVERIFIED. " +
-      "Missing evidence is never treated as fake."));
+    card.appendChild(deepEl("p", "deep-final-note",
+      combinedMode
+        ? "No source links are repeated here. Evidence counts are in step 3 above; missing evidence stays UNVERIFIED and is never treated as fake."
+        : "No matching official, trusted-news or fact-check report was retrieved, so the answer stays UNVERIFIED."));
   }
   DEEP_SOURCE_GROUPS.forEach(([key, label]) => {
     const items = groups[key] || [];
@@ -631,153 +677,129 @@ function renderDeepFinalAnswer(output, data) {
     card.appendChild(deepEl("p", "evidence-group-label", label));
     const list = deepEl("ul", "evidence-list");
     items.forEach((item) => {
-      const li = deepEl("li",
-        `evidence-item is-${key === "fact_checkers" ? "factcheck" : key}`);
-      const link = deepEl("a", "",
-                          screenSafe(item.title) || item.url);
-      link.href = item.url;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
+      const li = deepEl("li", `evidence-item is-${key === "fact_checkers" ? "factcheck" : key}`);
+      const link = deepEl("a", "", screenSafe(item.title) || item.url);
+      link.href = item.url; link.target = "_blank"; link.rel = "noopener noreferrer";
       const meta = deepEl("p", "evidence-meta", [
         DEEP_SOURCE_TYPE_LABELS[item.source_type] || "",
         screenSafe(item.publisher), screenSafe(item.domain),
-        item.syndicated_copies
-          ? `same report copied on ${item.syndicated_copies} other website(s), counted once`
-          : "",
+        item.syndicated_copies ? `same report copied on ${item.syndicated_copies} other website(s), counted once` : "",
         item.published ? String(item.published).slice(0, 25) : "",
       ].filter(Boolean).join(" · "));
-      li.append(link, meta);
-      list.appendChild(li);
+      li.append(link, meta); list.appendChild(li);
     });
     card.appendChild(list);
   });
 
-  const scores = answer.model_scores || {};
-  const tfidf = scores.tfidf || {};
-  const trans = scores.transformer || {};
-  const scoreBox = deepEl("div", "deep-score-line");
-  scoreBox.appendChild(deepEl(
-    "p", "deep-final-subtitle", "Model pattern scores"));
-  const parts = [
-    `TF-IDF ${screenSafe(tfidf.leaning || "")} ` +
-      `${tfidf.confidence_percent ?? ""}%`.trim(),
-    trans.available
-      ? `Transformer second opinion ${screenSafe(trans.leaning || "")} ` +
-        `${trans.confidence_percent ?? ""}%`.trim()
-      : "Transformer second opinion not available on this server",
-  ];
-  scoreBox.appendChild(deepEl("p", "", parts.join(" · ")));
-  scoreBox.appendChild(deepEl("p", "deep-final-note",
-                              screenSafe(scores.note)));
-  card.appendChild(scoreBox);
-
-  const agents = answer.agents_worked_together || data.agents || [];
-  if (agents.length) {
-    card.appendChild(deepEl(
-      "p", "deep-final-note",
-      `Agents that worked together: ${agents
-        .map((agent) => screenSafe(agent.name)).filter(Boolean)
-        .join(" · ")}.`));
+  if (!combinedMode) {
+    const scores = answer.model_scores || {};
+    const tfidf = scores.tfidf || {}; const trans = scores.transformer || {};
+    const scoreBox = deepEl("div", "deep-score-line");
+    scoreBox.appendChild(deepEl("p", "deep-final-subtitle", "Model pattern scores"));
+    scoreBox.appendChild(deepEl("p", "", [
+      `TF-IDF ${screenSafe(tfidf.leaning || "")} ${tfidf.confidence_percent ?? ""}%`.trim(),
+      trans.available ? `Transformer second opinion ${screenSafe(trans.leaning || "")} ${trans.confidence_percent ?? ""}%`.trim()
+        : "Transformer second opinion not available on this server",
+    ].join(" · ")));
+    scoreBox.appendChild(deepEl("p", "deep-final-note", screenSafe(scores.note)));
+    card.appendChild(scoreBox);
   }
-  (answer.limitations || []).slice(0, 2).forEach((note) => {
-    card.appendChild(deepEl("p", "deep-final-note", screenSafe(note)));
-  });
+  const agents = answer.agents_worked_together || data.agents || [];
+  if (agents.length && !combinedMode) {
+    card.appendChild(deepEl("p", "deep-final-note",
+      `Agents that worked together: ${agents.map((agent) => screenSafe(agent.name)).filter(Boolean).join(" · ")}.`));
+  }
+  (answer.limitations || []).slice(0, 2).forEach((note) =>
+    card.appendChild(deepEl("p", "deep-final-note", screenSafe(note))));
   output.appendChild(card);
 }
 
-byId("deep-button").addEventListener("click", async (event) => {
-  const button = event.currentTarget;
-  const output = byId("deep-output");
-  if (!lastDeepPayload) return;
+async function runCombinedTogether(payload, button) {
+  const box = byId("combined-box");
+  const output = byId("combined-output");
+  const oldLabel = button.textContent;
+  setHidden(resultEmpty, true);
+  setHidden(box, false);
   button.disabled = true;
-  button.textContent = "Agents working together…";
+  button.textContent = "ML + CrewAI working together…";
   output.replaceChildren();
-  const waiting = deepEl(
-    "p", "deep-waiting",
-    "The nine agents are working together on official sources, " +
-    "trusted websites, fact-checks, dates and contradictions. " +
-    "Gemini runs first; if it does not respond, Groq runs next. " +
-    "One final answer will " +
-    "appear here — please keep this page open.");
+  const waiting = deepEl("div", "deep-waiting");
   waiting.setAttribute("role", "status");
+  waiting.appendChild(deepEl("p", "",
+    "Working together in one flow: 1 TF-IDF ML model → 2 transformer second opinion → 3 live evidence/claims → 4 CrewAI 9 agents (Gemini first, Groq fallback) → 5 one final answer."));
   output.appendChild(waiting);
-  const showDeepError = (data) => {
+  box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+
+  const showCombinedError = (data) => {
     output.replaceChildren();
-    const box = deepEl("div", "deep-error-box");
-    box.appendChild(deepEl(
-      "p", "deep-error",
-      screenSafe(data.error) || "Deep Check could not run."));
-    if (data.transformer) {
-      box.appendChild(deepEl(
-        "p", "evidence-note",
-        data.transformer.available
-          ? "Transformer second opinion is ready locally, but CrewAI could not run."
-          : `Transformer second opinion: ${screenSafe(data.transformer.state || "unavailable")} — ${screenSafe(data.transformer.reason || "")}`));
-    }
-    (data.setup || []).forEach((step) => {
-      box.appendChild(deepEl("p", "evidence-note", screenSafe(step)));
-    });
-    output.appendChild(box);
+    if (data.combined) { renderCombinedPanel(output, data); return; }
+    const errorBox = deepEl("div", "deep-error-box");
+    errorBox.appendChild(deepEl("p", "deep-error",
+      screenSafe(data.error) || "ML + CrewAI together could not run."));
+    (data.setup || []).forEach((step) =>
+      errorBox.appendChild(deepEl("p", "evidence-note", screenSafe(step))));
+    output.appendChild(errorBox);
   };
+
   try {
     const response = await fetch("/api/deep-check", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...lastDeepPayload, analysis_id: lastAnalysisId, async: true,
-      }),
+      body: JSON.stringify({ ...payload, analysis_id: lastAnalysisId, async: true }),
     });
     let data = await response.json().catch(() => ({}));
     if (response.status === 202 && data.job_id) {
       const startedAt = Date.now();
       const deadline = startedAt + 6 * 60 * 1000;
       while (Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(
-          resolve, data.poll_after_ms || 3000));
-        const statusResponse = await fetch(
-          data.status_url || `/api/deep-check/${data.job_id}`);
+        await new Promise((resolve) => setTimeout(resolve, data.poll_after_ms || 3000));
+        const statusResponse = await fetch(data.status_url || `/api/deep-check/${data.job_id}`);
         const job = await statusResponse.json().catch(() => ({}));
-        if (!statusResponse.ok) {
-          showDeepError(job);
-          return;
-        }
+        if (!statusResponse.ok) { showCombinedError(job); return; }
         if (job.status === "completed") {
-          output.replaceChildren();
-          renderDeepFinalAnswer(output, job.result || {});
-          return;
+          output.replaceChildren(); renderCombinedPanel(output, job.result || {}); return;
         }
-        if (job.status === "failed") {
-          showDeepError(job.error || {});
-          return;
-        }
+        if (job.status === "failed") { showCombinedError(job.error || {}); return; }
         const seconds = Math.round((Date.now() - startedAt) / 1000);
-        waiting.textContent =
-          `The nine agents are working together (${job.status}, ` +
-          `${seconds} seconds so far). One final answer will ` +
-          "appear here — please keep this page open.";
+        waiting.replaceChildren(deepEl("p", "",
+          `ML + CrewAI together is ${job.status} (${seconds} seconds so far). One final answer will appear here — please keep this page open.`));
         data = job;
       }
-      showDeepError({
-        error: "Deep Check is taking longer than six minutes. " +
-          "Wait a little, then run it once more.",
-      });
+      showCombinedError({ error: "ML + CrewAI together is taking longer than six minutes. Wait a little, then run it once more." });
       return;
     }
     output.replaceChildren();
-    if (!response.ok) {
-      showDeepError(data);
-      return;
-    }
-    renderDeepFinalAnswer(output, data);
+    if (!response.ok && !data.combined) { showCombinedError(data); return; }
+    renderCombinedPanel(output, data);
   } catch {
-    output.replaceChildren();
-    output.appendChild(deepEl(
-      "p", "deep-error",
-      "Network error. Is the Flask server still running?"));
+    showCombinedError({ error: "Network error. Is the Flask server still running?" });
   } finally {
     button.disabled = false;
-    button.textContent = "Run Deep Check";
+    button.textContent = oldLabel;
   }
+}
+
+byId("deep-button").addEventListener("click", async (event) => {
+  if (!lastDeepPayload) return;
+  await runCombinedTogether(lastDeepPayload, event.currentTarget);
+});
+byId("combined-button").addEventListener("click", async (event) => {
+  const headline = headlineInput.value.trim();
+  const text = articleInput.value.trim();
+  showError("");
+  if (headline.length + text.length < 30) {
+    showError("Please paste a fuller headline or article (at least 30 characters) for ML + CrewAI together.");
+    articleInput.focus(); return;
+  }
+  lastDeepPayload = { headline, text };
+  await runCombinedTogether(lastDeepPayload, event.currentTarget);
+});
+byId("combined-link-button").addEventListener("click", async (event) => {
+  const url = linkInput.value.trim();
+  if (!url) { showLinkError("Paste a YouTube, X or news-article link first."); linkInput.focus(); return; }
+  showLinkError("");
+  lastDeepPayload = { url };
+  await runCombinedTogether(lastDeepPayload, event.currentTarget);
 });
 
 
