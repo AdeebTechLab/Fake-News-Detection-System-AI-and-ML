@@ -27,7 +27,7 @@ jobs:
           python -m pip install -r requirements.txt
           python -m pip install "pytest==9.2.0"
 
+      # Do NOT set SIGNALLENS_EVIDENCE=0 here: it disables the evidence
+      # layer the mocked evidence tests exercise and fails 13 tests.
       - name: Run full test suite
-        env:
-          SIGNALLENS_EVIDENCE: "0"
         run: python -m pytest -q

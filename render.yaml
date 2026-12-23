@@ -1,24 +1,53 @@
-# Optional one-click deployment on Render (free web service).
+# SignalLens on Render — ONE web service for frontend + backend.
+#
+# app.py (Flask) serves the web pages (templates/ + static/) and the
+# /api/* backend together, so there is no separate frontend deploy.
 # The trained model files in models/ are used as-is; no training runs
-# during deployment, so the service starts quickly.
-# MongoDB/Gemini are optional: leave the sync:false values empty and
-# Fast Check still works; fill them in the Render dashboard to enable
-# saved history / Deep Check. Never commit real values here.
+# during deployment.
+#
+# Why --workers 1: Deep Check jobs (src/deep_jobs.py) and the per-IP
+# rate limiter live in this one server process. With 2 workers a
+# polling request can land on the other worker, which has never seen
+# the job id and answers 404. One worker with threads keeps every
+# job in the same process while still serving visitors in parallel.
+#
+# Secrets: every sync:false value is typed by the owner in the Render
+# dashboard during Blueprint setup. Never commit real values here.
+# Fast Check needs none of them; Gemini/Groq enable Deep Check and
+# MONGODB_URI enables saved history.
 services:
   - type: web
     name: signallens-fake-news-detector
     runtime: python
-    buildCommand: pip install -r requirements.txt
-    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 2 --timeout 120
+    plan: free
+    # requirements-crewai.txt is included so the 12-agent Deep Check
+    # can run live (Python 3.12.3 below is supported by CrewAI).
+    # Note: CrewAI is heavy. On the free plan (512 MB RAM) a Deep
+    # Check run may be slow or run out of memory; Fast Check is light
+    # and keeps working either way. See README "Deployment".
+    buildCommand: pip install -r requirements.txt -r requirements-crewai.txt
+    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 8 --timeout 120
+    healthCheckPath: /api/health
     envVars:
       - key: PYTHON_VERSION
         value: "3.12.3"
+      # Deep Check providers: Gemini runs first, Groq is the fallback.
+      # Either key can be left empty and the other provider runs alone.
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      # Optional MongoDB saved history (app runs without it).
       - key: MONGODB_URI
         sync: false
       - key: MONGODB_DATABASE
         value: signallens_db
-      - key: GEMINI_API_KEY
+      # Saved history is private in production. Set a long private
+      # token here to read it with the X-SignalLens-Admin-Token header.
+      - key: SIGNALLENS_ADMIN_TOKEN
         sync: false
+      - key: SIGNALLENS_ENV
+        value: production
       # Render terminates TLS in front of the app: trust its forwarded
       # IP/proto so per-IP rate limits and HSTS work per visitor.
       - key: SIGNALLENS_TRUST_PROXY

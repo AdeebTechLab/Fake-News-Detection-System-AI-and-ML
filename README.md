@@ -294,6 +294,8 @@ code, chat, or GitHub. Placeholder values count as not set.
 fake-news-detector/
 ├── app.py                     # Flask app and API routes
 ├── run_local.ps1              # One-command Windows local run
+├── render.yaml                # Render deployment (frontend + backend)
+├── Procfile                   # Same start command for other hosts
 ├── requirements.txt           # Runtime dependencies
 ├── requirements-crewai.txt    # Optional CrewAI Deep Check
 ├── src/
@@ -333,6 +335,87 @@ sources, link extraction and SSRF blocking, MongoDB behaviour with a
 fake in-memory database, rate limits, security headers, and the
 verdict-first UI.
 
+## Deployment
+
+SignalLens deploys as **one Render web service**. The Flask app in
+`app.py` serves the frontend pages (`templates/` and `static/`) and
+the backend API (`/api/*`) together from the same service, so the
+frontend and backend are not deployed separately. Splitting the
+frontend to a static host such as Vercel does not fit this project:
+the pages are rendered by Flask, the trained model files in
+`models/` must sit next to the API, and Deep Check runs long
+background jobs that the browser polls on the same server.
+
+`render.yaml` in this repository already contains the full setup:
+Python 3.12.3, the build command, the start command, the health
+check path, and every environment variable name. No real secret
+value is stored in the repository.
+
+### Deploy on Render (Blueprint)
+
+1. Push this repository to GitHub (keep the `LICENSE` file that is
+   already in the GitHub repository).
+2. In Render, choose **New → Blueprint** and select this repository.
+   Render reads `render.yaml` and shows one web service named
+   `signallens-fake-news-detector`.
+3. Render asks for the secret values listed below. Type them in the
+   Render dashboard only. Never put a real key in GitHub, in
+   `render.yaml`, in a screenshot, or in chat.
+4. Choose **Apply**. The build installs `requirements.txt` plus
+   `requirements-crewai.txt`, so both Fast Check and the 12-agent
+   Deep Check are available live. The first build takes several
+   minutes because CrewAI is a large package.
+5. When the service shows **Live**, open its URL. The home page is
+   the frontend, and `https://<your-service>.onrender.com/api/health`
+   is the health check. It should return `"status": "ok"` with
+   `"model_loaded": true`. The health response also shows whether
+   CrewAI is installed and whether the Gemini and Groq keys are set
+   (it never shows the keys themselves).
+6. Test one real check on the live page: paste a full English news
+   article and run Fast Check, then run one Deep Check and wait for
+   the one final answer.
+
+### Environment variables
+
+Fast Check needs no variable at all. Every variable below is
+optional, and the app says honestly on screen when a part is not
+configured.
+
+| Variable | Required? | Purpose |
+|---|---|---|
+| `GEMINI_API_KEY` | For Deep Check | First Deep Check provider. Typed in Render only. |
+| `GROQ_API_KEY` | For Deep Check | Fallback provider if Gemini does not respond. Either key can run alone. |
+| `MONGODB_URI` | Optional | MongoDB Atlas connection string for saved history. Without it, checks still run and nothing is saved. |
+| `MONGODB_DATABASE` | Optional | Database name. `render.yaml` sets `signallens_db`. |
+| `SIGNALLENS_ADMIN_TOKEN` | Optional | Long private token to read saved history in production with the `X-SignalLens-Admin-Token` header. History stays private without it. |
+| `PYTHON_VERSION` | Set for you | `3.12.3` in `render.yaml`. CrewAI needs Python 3.10–3.13. |
+| `SIGNALLENS_ENV` | Set for you | `production` in `render.yaml`. |
+| `SIGNALLENS_TRUST_PROXY` | Set for you | `1` in `render.yaml`, because Render terminates HTTPS in front of the app. |
+
+More optional settings (provider model names, timeouts, rate
+limits, evidence and claim switches) are documented with
+placeholders in `.env.example`. The same names work in the Render
+dashboard.
+
+### Free plan: what to expect
+
+- The free service sleeps after inactivity. The first request after
+  sleep can take about 50 seconds while it wakes up. This is
+  normal on the free plan, not an error.
+- The free plan has 512 MB of memory. Fast Check is light, but
+  CrewAI Deep Check is heavy: a live Deep Check run may be slow or
+  may run out of memory on the free plan. If that happens, Fast
+  Check keeps working, and Deep Check needs a larger Render plan.
+  This limit is stated here instead of being hidden.
+- The start command uses one worker with threads on purpose. Deep
+  Check jobs and rate limits live in that one server process; with
+  two workers a polling request could reach the wrong worker and
+  get a 404 for a job that is still running.
+- Saved history needs MongoDB Atlas. In Atlas, allow network access
+  for the Render service and use a database user with read/write
+  access to `signallens_db`. The connection string goes only into
+  the Render dashboard.
+
 ## Limitations
 
 - The ML model reads writing style, not truth. A well-written false
@@ -351,6 +434,9 @@ verdict-first UI.
   12 agent turns per run. Fast Check is free and needs no key.
 - The transformer folder is local only and is not stored in this
   repository.
+- On Render's free plan the service sleeps when idle (first
+  request about 50 seconds) and Deep Check may run out of the
+  512 MB memory. See "Deployment" above.
 
 ## License
 
